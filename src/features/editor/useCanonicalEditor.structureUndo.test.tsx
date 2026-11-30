@@ -17,6 +17,7 @@ vi.mock("../../api/workspaceClient", () => ({
 import { useCanonicalEditor } from "./useCanonicalEditor";
 import { compileStructureAction } from "../../exam-canvas/structureActions";
 import { structureDraft } from "../../exam-canvas/structureDeleteFixture";
+import { toggleInstructionBold } from "../../exam-canvas/instructionFormatting";
 import type { IeltsAuthoringIRV2 } from "../../types";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -41,6 +42,23 @@ async function loaded(initial: IeltsAuthoringIRV2) {
 }
 
 describe("结构删除与添加进入撤销栈", () => {
+  it("局部加粗进入同一撤销栈并按顺序保存", async () => {
+    const initial = structureDraft();
+    initial.taskGroups[0].instructions = [{ id: "instruction", type: "text", text: "Choose TWO options.", sourceAnchors: [], provenanceStatus: "source" }];
+    const { result } = await loaded(initial);
+    const before = clone(result.current.draft!);
+    const content = before.taskGroups[0].instructions;
+    act(() => result.current.applyPatch({ op: "replaceContent", target: { kind: "taskInstructions", taskId: before.taskGroups[0].taskId }, expectedContent: content,
+      content: toggleInstructionBold(content, [{ nodeId: "instruction", from: 7, to: 10 }]) }));
+    const formatted = clone(result.current.draft!);
+    act(() => result.current.undo());
+    expect(result.current.draft).toEqual(before);
+    act(() => result.current.redo());
+    expect(result.current.draft).toEqual(formatted);
+    await act(async () => result.current.flush());
+    expect(applyEditorCommands.mock.calls.at(-1)![0].commands).toHaveLength(3);
+    expect(result.current.saveState).toBe("saved");
+  });
   it("删除一题：Ctrl+Z（undo）恢复，重做再删，题号与组内顺序都回到原样", async () => {
     const initial = structureDraft();
     const { result } = await loaded(initial);

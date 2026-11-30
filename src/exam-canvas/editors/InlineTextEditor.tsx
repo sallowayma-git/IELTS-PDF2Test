@@ -13,19 +13,30 @@ export function InlineTextEditor({
   ariaLabel,
   className,
   onCommit,
-  onCancel
+  onCancel,
+  onToggleBold,
+  bold = false
 }: {
   value: string;
   ariaLabel: string;
   className?: string;
   onCommit: (next: string) => void;
   onCancel: () => void;
+  onToggleBold?: (value: string, from: number, to: number) => void;
+  bold?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const textarea = useRef<HTMLTextAreaElement>(null);
   // 输入法组合期间不提交，也不让外部 value 覆盖草稿。
   const composing = useRef(false);
   const committed = useRef(false);
+  const [hasSelection, setHasSelection] = useState(false);
+  const toggleBold = () => {
+    const element = textarea.current;
+    if (!element || composing.current || element.selectionStart === element.selectionEnd || !onToggleBold) return;
+    committed.current = true;
+    onToggleBold(element.value, element.selectionStart, element.selectionEnd);
+  };
 
   useLayoutEffect(() => {
     const element = textarea.current;
@@ -58,6 +69,7 @@ export function InlineTextEditor({
   };
 
   return (
+    <>
     <textarea
       ref={textarea}
       className={`inline-text-editor ${className ?? ""}`.trim()}
@@ -65,6 +77,9 @@ export function InlineTextEditor({
       rows={1}
       aria-label={ariaLabel}
       spellCheck={false}
+      onSelect={event => setHasSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)}
+      onMouseUp={event => setHasSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)}
+      onKeyUp={event => setHasSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)}
       onChange={(event) => setDraft(event.target.value)}
       onCompositionStart={() => {
         composing.current = true;
@@ -89,6 +104,11 @@ export function InlineTextEditor({
       }}
       onKeyDown={(event) => {
         if (composing.current) return;
+        if (onToggleBold && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "b") {
+          event.preventDefault();
+          toggleBold();
+          return;
+        }
         if (event.key === "Escape") {
           event.preventDefault();
           committed.current = true;
@@ -103,5 +123,10 @@ export function InlineTextEditor({
       }}
       onBlur={(event) => commit(event.currentTarget.value)}
     />
+    {onToggleBold ? <span className="instruction-inline-format" role="toolbar" aria-label="题目说明格式" onMouseDown={event => event.preventDefault()} onPointerDown={event => event.preventDefault()}>
+      <button type="button" disabled={!hasSelection} aria-label={bold ? "取消加粗" : "加粗"} aria-pressed={bold} title="选中文字后加粗 / 取消加粗 (Ctrl+B)" onClick={toggleBold}><strong>B</strong> {bold ? "取消加粗" : "加粗"}</button>
+      <small>选中文字后设置格式</small>
+    </span> : null}
+    </>
   );
 }

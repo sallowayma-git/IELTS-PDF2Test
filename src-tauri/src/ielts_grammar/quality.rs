@@ -5758,15 +5758,26 @@ pub(crate) fn derive_instruction_signature_for_group(group: &mut Value) {
 }
 
 fn collect_instruction_node_text(nodes: &[Value], out: &mut Vec<String>) {
+    // Adjacent text leaves are inline fragments (for example T + bold W + O).
+    // A formatting boundary must not become a word boundary for the parser.
+    let mut inline = String::new();
     for node in nodes {
         if let Some(text) = node.get("text").and_then(Value::as_str) {
-            if !text.trim().is_empty() {
-                out.push(text.to_string());
-            }
+            inline.push_str(text);
         }
         if let Some(children) = node.get("children").and_then(Value::as_array) {
+            if !inline.trim().is_empty() {
+                out.push(std::mem::take(&mut inline));
+            }
             collect_instruction_node_text(children, out);
+        } else if node.get("type").and_then(Value::as_str) == Some("hard_break") {
+            if !inline.trim().is_empty() {
+                out.push(std::mem::take(&mut inline));
+            }
         }
+    }
+    if !inline.trim().is_empty() {
+        out.push(inline);
     }
 }
 

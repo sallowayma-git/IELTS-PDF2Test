@@ -70,6 +70,13 @@
 .exam-canvas-v2 .v2-list { margin: 0 0 13px 22px; line-height: 1.55; }
 .exam-canvas-v2 .v2-list li { margin: 0 0 4px; }
 .exam-canvas-v2 .v2-text.is-bold { font-weight: 700; }
+.instruction-format-toolbar { position: fixed; z-index: 80; padding: 4px; border: 1px solid var(--paper-focus, #1f6387); border-radius: 5px; background: #fff; box-shadow: 0 2px 8px #0002; }
+.instruction-format-toolbar button { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 0; background: #fff; color: #152b39; cursor: pointer; font: inherit; }
+.instruction-format-toolbar button:hover, .instruction-format-toolbar button[aria-pressed="true"] { background: #e6eef4; }
+.instruction-format-toolbar button:focus-visible { outline: 2px solid var(--paper-focus, #1f6387); }
+.instruction-inline-format { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 13px; font-weight: 400; }
+.instruction-inline-format button { padding: 4px 9px; font: inherit; }
+.instruction-inline-format small { color: #626d76; }
 .exam-canvas-v2 .v2-text.is-italic { font-style: italic; }
 .exam-canvas-v2 .v2-text.is-underlined { text-decoration: underline; }
 
@@ -252,6 +259,7 @@
 .exam-canvas-v2 .v2-answer-dropzone-wrap.is-passage,
 .exam-canvas-v2 .v2-answer-dropzone-wrap.is-row { display: block; width: fit-content; max-width: 100%; margin: 0 0 8px; }
 .exam-canvas-v2 .v2-answer-dropzone-wrap.is-inline { display: inline-flex; max-width: 100%; }
+.exam-canvas-v2 .v2-answer-dropzone-wrap.is-passage { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .exam-canvas-v2 .v2-answer-dropzone {
   display: inline-flex;
   min-width: 142px;
@@ -277,10 +285,7 @@
 .exam-canvas-v2 .v2-answer-dropzone.is-filled .v2-answer-dropzone-value { color: var(--paper-ink, #111); font-weight: 700; }
 .exam-canvas-v2 .v2-answer-dropzone-content { flex: 1 1 100%; min-width: 0; }
 .exam-canvas-v2 .v2-answer-target-editor { display: inline-flex; gap: 5px; align-items: center; margin: 4px 0 0; font-size: 0.78rem; }
-.exam-canvas-v2 .v2-answer-dropzone-wrap.is-passage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
-.exam-canvas-v2 .is-passage > .v2-answer-dropzone { flex: 1 1 240px; min-width: 0; }
-.exam-canvas-v2 .is-passage > .v2-answer-target-editor { flex-basis: 100%; margin: 0; }
-.exam-canvas-v2 .v2-answer-target-editor > span { flex-shrink: 0; white-space: nowrap; }
+.exam-canvas-v2 .v2-answer-target-editor > span { white-space: nowrap; }
 .exam-canvas-v2 .v2-answer-target-editor select,
 .exam-canvas-v2 .v2-select-answer,
 .exam-canvas-v2 .v2-answer-slot-select select { max-width: 100%; font: inherit; }

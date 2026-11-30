@@ -1738,6 +1738,11 @@ fn replace_content(document: &mut Value, patch: &Map<String, Value>) -> CommandR
         .clone();
     let mut existing_answer_slots = Vec::new();
     with_content_target_mut(document, target, |nodes| {
+        if let Some(expected) = patch.get("expectedContent") {
+            if expected.as_array() != Some(&*nodes) {
+                return Err("AUTHORING_PATCH_CONTENT_CONFLICT".to_string());
+            }
+        }
         answer_slot_ids_in_values(nodes, &mut existing_answer_slots);
         Ok(())
     })?;
@@ -3929,6 +3934,28 @@ mod tests {
     }
 
     #[test]
+    fn instruction_format_content_checks_snapshot_and_preserves_marks() {
+        let mut document = structured_document();
+        let original = json!([{"id":"instruction", "type":"text", "text":"Choose TWO letters.", "marks":["italic"]}]);
+        document["taskGroups"][0]["instructions"] = original.clone();
+        let formatted = json!([
+            {"id":"instruction", "type":"text", "text":"Choose ", "marks":["italic"]},
+            {"id":"bold-word", "type":"text", "text":"TWO", "marks":["italic","bold"]},
+            {"id":"rest", "type":"text", "text":" letters.", "marks":["italic"]}
+        ]);
+        let patch = json!({"op":"replaceContent", "target":{"kind":"taskInstructions", "taskId":"task-1"}, "expectedContent":original, "content":formatted});
+        apply_patch(&mut document, &patch).unwrap();
+        assert_eq!(document["taskGroups"][0]["instructions"], formatted);
+        let before = document.clone();
+        assert_eq!(apply_patch(&mut document, &patch).unwrap_err(), "AUTHORING_PATCH_CONTENT_CONFLICT");
+        assert_eq!(document, before);
+        let reopened: Value = serde_json::from_slice(&serde_json::to_vec(&document).unwrap()).unwrap();
+        assert_eq!(reopened["taskGroups"][0]["instructions"][1]["marks"], json!(["italic", "bold"]));
+        apply_patch(&mut document, &json!({"op":"replaceContent", "target":{"kind":"taskInstructions", "taskId":"task-1"}, "expectedContent":formatted, "content":original})).unwrap();
+        assert_eq!(document["taskGroups"][0]["instructions"], original);
+    }
+
+    #[test]
     fn inserted_answer_slot_can_be_removed_only_by_an_explicit_inverse_patch() {
         let mut document = structured_document();
         apply_patch(
@@ -4410,6 +4437,25 @@ mod tests {
         assert_eq!(signature["expectedSlotCount"], 2);
         // Word limit is re-derived from the new (still text-entry) instruction.
         assert_eq!(signature["wordLimit"]["maxWords"], 2);
+    }
+
+    #[test]
+    fn editing_after_partial_word_bold_preserves_instruction_semantics() {
+        let mut document = json!({"taskGroups":[{
+            "taskId":"task-1", "taskType":"multiple_choice",
+            "displayRange":{"kind":"range", "start":1, "end":2},
+            "instructions":[{"id":"p", "type":"paragraph", "children":[
+                {"id":"prefix", "type":"text", "text":"Choose T"},
+                {"id":"bold", "type":"text", "text":"W", "marks":["bold"]},
+                {"id":"suffix", "type":"text", "text":"O options."}
+            ]}],
+            "instructionSignature":{"expectedQuestionNumbers":[1,2], "expectedSlotCount":2},
+            "responseGroups":[]
+        }]});
+        apply_patch(&mut document, &json!({"op":"replaceText", "nodeId":"suffix", "from":9, "to":10, "text":"!"})).unwrap();
+        let signature = &document["taskGroups"][0]["instructionSignature"];
+        assert_eq!(signature["normalizedText"], "Choose TWO options!");
+        assert_eq!(signature["selectionCardinality"]["exact"], 2);
     }
 
     #[test]

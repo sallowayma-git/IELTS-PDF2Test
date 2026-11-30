@@ -194,6 +194,9 @@ function patchNodeAttrs(document: IeltsAuthoringIRV2, patch: Extract<AuthoringPa
 
 function patchReplaceContent(document: IeltsAuthoringIRV2, patch: Extract<AuthoringPatchV2, { op: "replaceContent" }>): void {
   const root = rootForTarget(document, patch.target);
+  if (patch.expectedContent !== undefined && !equalJson(root.nodes, patch.expectedContent)) {
+    throw new Error("AUTHORING_PATCH_CONTENT_CONFLICT");
+  }
   ensureAnswerSlotsRemain(root.nodes, patch.content);
   root.nodes.splice(0, root.nodes.length, ...structuredClone(patch.content));
   if (root.owner) markUserEdited(root.owner, patch.preserveProvenance, patch.restoreProvenanceStatus);
@@ -750,7 +753,7 @@ export function inverseAuthoringPatch(authoring: IeltsAuthoringIRV2, patch: Auth
     case "replaceContent": {
       try {
         const root = rootForTarget(authoring, patch.target);
-        return { op: "replaceContent", target: clone(patch.target), content: clone(root.nodes), preserveProvenance: true, restoreProvenanceStatus: typeof root.owner?.provenanceStatus === "string" ? root.owner.provenanceStatus as "source" | "derived" | "user_edited" | "manual" : undefined };
+        return { op: "replaceContent", target: clone(patch.target), content: clone(root.nodes), ...(patch.expectedContent !== undefined ? { expectedContent: clone(patch.content) } : {}), preserveProvenance: true, restoreProvenanceStatus: typeof root.owner?.provenanceStatus === "string" ? root.owner.provenanceStatus as "source" | "derived" | "user_edited" | "manual" : undefined };
       } catch {
         return undefined;
       }

@@ -61,6 +61,9 @@ function classify(raw: string): { category: UserErrorCategory; userMessage?: str
   if (raw.includes("EDIT_VERSION_CONFLICT")) {
     return { category: "conflict", userMessage: "这道题在别处也被改过，请刷新后重试。" };
   }
+  if (raw.includes("AUTHORING_PATCH_CONTENT_CONFLICT")) {
+    return { category: "conflict", userMessage: "这段内容已被更新，请重新选中文字后设置格式。" };
+  }
   if (raw.includes("ITEM_DS_NOT_SEEDED") || raw.includes("AUTHORING_V2_NOT_AVAILABLE")) {
     return { category: "not_ready", userMessage: "这道题还没有生成可编辑的题稿。运行本地识别后就能编辑。" };
   }

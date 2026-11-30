@@ -1,6 +1,8 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { StudentReadingTools } from "./StudentReadingTools";
 import { InlineTextEditor } from "./editors/InlineTextEditor";
+import { InstructionFormattingTools } from "./InstructionFormattingTools";
+import { instructionTextNodes, toggleInstructionBold } from "./instructionFormatting";
 import { MatchingMatrix, type MatchingRow } from "./renderers/MatchingMatrix";
 import { matrixRowsForTask, type MatrixRuntimeLike } from "./matrixRows";
 import { confirmRenumber, type RenumberAction } from "./renumber";
@@ -14,9 +16,8 @@ import { QuestionNavBar } from "./QuestionNavBar";
 import { buildQuestionNavModel } from "./questionNavModel";
 import { isTfngOptionSet, optionContentDuplicatesLabel } from "./tfngOptions";
 import { perSlotPrompts } from "./perSlotPrompts";
-import { paragraphIds } from "../services/paragraphOptionsV2";
 import { usePaneDivider } from "../features/editor/usePaneDivider";
-import type { AnswerValueV2, ContentNodeV2, IeltsAuthoringIRV2, OptionV2, ResponseGroupV2, TaskGroupV2 } from "../types";
+import type { AnswerValueV2, AuthoringPatchV2, ContentNodeV2, IeltsAuthoringIRV2, OptionV2, ResponseGroupV2, TaskGroupV2 } from "../types";
 
 export type ExamCanvasStructureAction =
   | { type: "option.add"; taskId: string; responseGroupId: string; afterOptionId?: string }
@@ -51,6 +52,7 @@ export interface ExamCanvasProps {
   /** 优先于 onTextChange。`expectedText` 是进入编辑那一刻的文本，用于乐观并发校验：
    *  如果编辑过程中草稿被重新加载或被云端结果合并过，这次提交会被拒绝而不是静默覆盖。 */
   onTextCommand?: (command: { nodeId: string; expectedText: string; text: string }) => void;
+  onInstructionFormat?: (patch: Extract<AuthoringPatchV2, { op: "replaceContent" }>) => void;
   onAnswerChange?: (slotId: string, value: AnswerValueV2) => void;
   onStructureAction?: (action: ExamCanvasStructureAction) => void;
   /** 云端校核期间只禁用编辑，保留滚动、选择、导航及音频播放。 */
@@ -89,6 +91,7 @@ interface AnswerDragController {
 
 const AnswerDragContext = createContext<AnswerDragController | null>(null);
 const PassageContentContext = createContext(false);
+const InstructionContentContext = createContext(false);
 
 const assetPreviewCache = new Map<string, Promise<AuthoringAssetPreview | undefined>>();
 
@@ -408,13 +411,17 @@ function EditableTextNode({
   canvas: ExamCanvasProps;
 }) {
   const [editing, setEditing] = useState(false);
+  const inInstruction = useContext(InstructionContentContext);
   // 进入编辑时快照当前文本，作为提交时的 expectedText。
   const [expectedText, setExpectedText] = useState(node.text);
+  const [formatSnapshot, setFormatSnapshot] = useState<{ taskId: string; content: ContentNodeV2[] }>();
   const author = canvas.mode === "author";
   const editable = Boolean(canvas.onTextCommand ?? canvas.onTextChange);
   useEffect(() => { if (canvas.locked) setEditing(false); }, [canvas.locked]);
   const beginEditing = () => {
     setExpectedText(node.text);
+    const task = canvas.onInstructionFormat && canvas.authoring.taskGroups.find(task => instructionTextNodes(task.instructions).some(text => text.id === node.id));
+    setFormatSnapshot(task ? { taskId: task.taskId, content: structuredClone(task.instructions) } : undefined);
     setEditing(true);
   };
   const commitText = (text: string) => {
@@ -443,6 +450,22 @@ function EditableTextNode({
           ariaLabel="编辑题目文字"
           onCommit={commitText}
           onCancel={() => setEditing(false)}
+          bold={marks.includes("bold")}
+          onToggleBold={formatSnapshot && canvas.onInstructionFormat ? (text, from, to) => {
+            // Text and format use the same ordered save queue. Keep the text edit
+            // as its own undo step, then format against that exact resulting content.
+            const expectedContent = structuredClone(formatSnapshot.content);
+            const leaf = instructionTextNodes(expectedContent).find(text => text.id === node.id)!;
+            if (text !== expectedText) {
+              if (canvas.onTextCommand) canvas.onTextCommand({ nodeId: node.id, expectedText, text });
+              else canvas.onTextChange?.({ ...node, text });
+              leaf.text = text;
+              leaf.provenanceStatus = "user_edited";
+            }
+            const content = toggleInstructionBold(expectedContent, [{ nodeId: node.id, from, to }]);
+            canvas.onInstructionFormat?.({ op: "replaceContent", target: { kind: "taskInstructions", taskId: formatSnapshot.taskId }, expectedContent, content });
+            setEditing(false);
+          } : undefined}
         />
       </span>
     );
@@ -454,12 +477,19 @@ function EditableTextNode({
       className={className}
       data-editor-id={node.id}
       // 作者模式下文本要能被键盘聚焦并进入编辑，否则原位编辑对键盘用户不可达。
-      tabIndex={author ? 0 : undefined}
-      role={author ? "button" : undefined}
+      tabIndex={author && !inInstruction ? 0 : undefined}
+      role={author && !inInstruction ? "button" : undefined}
       aria-label={author ? `${editable ? "编辑文字" : "查看文字"}：${node.text.trim() ? node.text.slice(0, 40) : "（空白）"}` : undefined}
       onClick={(event) => {
         if (!author) return;
         event.stopPropagation();
+        // A drag selection in instructions ends with a click. Keep that range for
+        // formatting instead of replacing the selected span with a textarea.
+        const instruction = event.currentTarget.closest("[data-instruction-task]");
+        const selection = window.getSelection();
+        if (instruction && selection && !selection.isCollapsed && selection.rangeCount
+          && instruction.contains(selection.getRangeAt(0).startContainer)
+          && instruction.contains(selection.getRangeAt(0).endContainer)) return;
         canvas.onSelect?.(node.id);
         if (editable) beginEditing();
       }}
@@ -694,6 +724,39 @@ function paragraphLabelFor(authoring: IeltsAuthoringIRV2, nodeId: string): strin
       .find((label): label is string => Boolean(label));
 }
 
+/** Only suppress a question row when its answer control really exists in the passage. */
+function passageTargetSlotIds(authoring: IeltsAuthoringIRV2): Set<string> {
+  const paragraphs = new Set<string>();
+  const visit = (nodes: ContentNodeV2[] | undefined): void => {
+    for (const node of nodes ?? []) {
+      if (node.type === "paragraph") paragraphs.add(node.id);
+      if ("children" in node) visit(node.children);
+      if ("items" in node) visit(node.items);
+      if ("rows" in node) visit(node.rows);
+      if ("cells" in node) visit(node.cells);
+      if ("steps" in node) visit(node.steps);
+      if ("caption" in node) visit(node.caption);
+    }
+  };
+  visit(authoring.passage?.content);
+  return new Set(Object.values(authoring.answerSlots)
+    .filter((slot) => slot.interaction === "dragdrop" && slot.hostType === "passage_paragraph"
+      && slot.hostNodeId && paragraphs.has(slot.hostNodeId) && slotPresentationFor(authoring, slot.slotId))
+    .map((slot) => slot.slotId));
+}
+
+function isPassageTargetPrompt(node: ContentNodeV2, response: ResponseGroupV2, canvas: ExamCanvasProps, passageSlots: Set<string>): boolean {
+  const slots = response.slotIds.filter((id) => passageSlots.has(id)).map((id) => canvas.authoring.answerSlots[id]);
+  if (slots.some((slot) => slot.hostNodeId === node.id)) return true;
+  // Only remove bare paragraph labels, never examples or supplemental instructions.
+  if (node.type !== "text" && node.type !== "paragraph") return false;
+  const labels = new Set(slots.map((slot) => paragraphLabelFor(canvas.authoring, slot.hostNodeId!)));
+  return contentText([node]).trim().split(/\s*[/,;\n]\s*/u).every((part) => {
+    const match = /^(?:\d+[.)]?\s*)?Paragraph\s+([A-Z])(?:\s*\(\d+\))?[.)]?$/iu.exec(part);
+    return Boolean(match && labels.has(match[1].toUpperCase()));
+  });
+}
+
 function AnswerDropTarget({
   canvas,
   slotId,
@@ -750,9 +813,8 @@ function AnswerDropTarget({
       <span className="v2-answer-dropzone-value">{(selectedOption?.label ?? value) || emptyLabel}</span>
       {selectedOption?.content.length ? <span className="v2-answer-dropzone-content"><ContentNodes nodes={selectedOption.content} canvas={canvas} /></span> : null}
     </button>
-    {placement === "passage" ? <QuestionDeleteButton canvas={canvas} slotId={slotId} displayNumber={slot.displayLabel} count={binding.response.slotIds.length} /> : null}
     {canvas.mode === "author" && canvas.onStructureAction && slot.hostType === "passage_paragraph" && paragraphOptions.length ? <label className="v2-answer-target-editor">
-      <span>Target</span>
+      <span>对应段落</span>
       <select
         aria-label={`Paragraph target for ${slot.displayLabel}`}
         value={slot.hostNodeId ?? ""}
@@ -761,6 +823,7 @@ function AnswerDropTarget({
         {paragraphOptions.map(([label, nodeId]) => <option key={nodeId} value={nodeId}>Paragraph {label}</option>)}
       </select>
     </label> : null}
+    {placement === "passage" ? <QuestionDeleteButton canvas={canvas} slotId={slotId} displayNumber={slot.displayLabel} count={binding.response.slotIds.length} /> : null}
   </span>;
 }
 
@@ -845,14 +908,13 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
   // Enforce read-only at the component boundary as well as in the workspace.
   // Navigation/selection callbacks remain available while editing callbacks do not.
   const props = inputProps.locked ? { ...inputProps,
-    onTextCommand: undefined, onTextChange: undefined,
+    onTextCommand: undefined, onTextChange: undefined, onInstructionFormat: undefined,
     onAnswerChange: undefined, onStructureAction: undefined
   } : inputProps;
   const readingRoot = useRef<HTMLDivElement>(null);
   const [localFontSize, setLocalFontSize] = useState<"normal" | "large" | "xlarge">("normal");
   const fontSize = props.studentFontSize ?? localFontSize;
   const runtime = useMemo(() => buildRuntimeViewModelV2(props.authoring), [props.authoring]);
-  const passageParagraphIds = useMemo(() => paragraphIds(runtime.passage), [runtime.passage]);
   const interactionModel = useMemo(() => buildReadingInteractionModelV2(runtime), [runtime]);
   const [studentAnswers, setStudentAnswers] = useState<Record<string, string[]>>({});
   const canvasAnswers = props.mode === "author"
@@ -875,6 +937,8 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
   // 听力：没有 passage 栏；头部只有音频行（Part 切换交给底部题号导航）。
   // Part 映射到题组时只显示该 Part 的题组；底部导航与这里共用同一个 selectedPart state。
   const listening = isListening(props.authoring);
+  const passageSlots = useMemo(() => listening || props.comparisonPreview
+    ? new Set<string>() : passageTargetSlotIds(props.authoring), [listening, props.comparisonPreview, props.authoring]);
   const [selectedPart, setSelectedPart] = useState<number>(1);
   // 音频绑定状态上提到画布：listeningPartViews 是底部导航（Part section 的音频标记）
   // 与 ListeningHeader（音频行）**同一份**数据源，两边不允许各拉各的。
@@ -1166,6 +1230,7 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
   <CanvasAnswersContext.Provider value={{ answers: canvasAnswers, setText, setOption }}>
     <OptionDragContext.Provider value={optionDrag}>
     <div ref={readingRoot} style={props.mode === "student" ? { "--student-font-size": String({ normal: 16, large: 18, xlarge: 20 }[fontSize]) + "px" } as CSSProperties : undefined} className={`exam-canvas-v2 ${props.mode === "author" ? "is-author" : "is-student"}${listening ? " is-listening" : ""}`} data-testid={`exam-canvas-v2-${props.mode}`} data-readonly={props.locked || undefined}>
+    {props.mode === "author" && props.onInstructionFormat ? <InstructionFormattingTools root={readingRoot} authoring={props.authoring} onPatch={props.onInstructionFormat} /> : null}
     {props.mode === "student" ? <StudentReadingTools root={readingRoot} fontSize={fontSize} onFontSizeChange={props.studentFontSize ? undefined : setLocalFontSize} /> : null}
     {!props.comparisonPreview && (listening ? (
       <ListeningHeader
@@ -1194,7 +1259,15 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
         ) : null}
         {runtime.taskGroups.filter((task) => !shownTaskIds || shownTaskIds.has(task.taskId)).map((task) => <article key={task.taskId} className={`question-group unified-group v2-task-group${props.selectedId === task.taskId ? " is-selected" : ""}`} data-group-id={task.taskId} data-editor-id={task.taskId} onClick={() => props.mode === "author" && props.onSelect?.(task.taskId)}>
           {props.taskAdornment?.(task.taskId)}
-          <header className="v2-task-header">{props.mode === "author" ? <span className="v2-editor-task-badge">{taskTypeLabel(task.taskType)}</span> : null}<div className="v2-instruction"><ContentNodes nodes={task.instructions} canvas={props} /></div>{structureEditable(props) ? <GroupDeleteMenu canvas={props} scope="task" taskId={task.taskId} slotIds={(task as TaskGroupV2).responseGroups.flatMap((group) => group.slotIds)} /> : null}</header>
+          <header className="v2-task-header">{props.mode === "author" ? <span className="v2-editor-task-badge">{taskTypeLabel(task.taskType)}</span> : null}<div className="v2-instruction" data-instruction-task={task.taskId}
+            tabIndex={props.mode === "author" ? 0 : undefined} role={props.mode === "author" ? "group" : undefined}
+            aria-label={props.mode === "author" ? "题目说明，选中文字可加粗，按回车编辑" : undefined}
+            onKeyDown={event => {
+              if (props.mode === "author" && !props.locked && event.target === event.currentTarget && event.key === "Enter") {
+                event.preventDefault(); event.stopPropagation();
+                event.currentTarget.querySelector<HTMLElement>(".v2-text")?.click();
+              }
+            }}><InstructionContentContext.Provider value={true}><ContentNodes nodes={task.instructions} canvas={props} /></InstructionContentContext.Provider></div>{structureEditable(props) ? <GroupDeleteMenu canvas={props} scope="task" taskId={task.taskId} slotIds={(task as TaskGroupV2).responseGroups.flatMap((group) => group.slotIds)} /> : null}</header>
           {task.stimulus?.length ? <div className="v2-stimulus"><ContentNodes nodes={task.stimulus} canvas={props} /></div> : null}
           {(() => {
             // Matching 矩阵：相同选项集合、每行一个 radio/checkbox 答案位。
@@ -1237,24 +1310,15 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
               : Number.POSITIVE_INFINITY;
             const unorderedSelected = new Set(response.slotIds.flatMap((slotId) => canvasAnswers[slotId] ?? [])).size;
             const responseSlotIds = new Set(response.slotIds);
-            // Heading questions already have their controls before the source paragraphs.
-            // Keep the fallback list when a target is missing or this view has no passage.
-            const passageResponseComplete = task.taskType === "matching_headings"
-              && response.kind === "matching" && !unordered && !listening && !props.comparisonPreview
-              && response.slotIds.length > 0 && response.slotIds.every((slotId) => {
-                const slot = runtime.answerSlots[slotId];
-                return slot?.interaction === "dragdrop" && slot.hostType === "passage_paragraph"
-                  && Boolean(slot.hostNodeId && passageParagraphIds.has(slot.hostNodeId));
-              });
             // 选项池型题目（拖放）的选项与「添加选项」由 AnswerOptionPool 渲染，这里不再重复。
             const optionPoolRendered = options.length > 0 && response.slotIds.some((slotId) => runtime.answerSlots[slotId]?.interaction === "dragdrop");
             // 判断题（TFNG/YNNG）逐题题干：response.prompt 的顶层段落能被每个 slot 的
             // hostNodeId 一一认领时（全有或全无），该题陈述渲染到题号后面，顶部只留公共段。
             // 缺宿主 / 宿主内嵌 answer_slot / unordered_set 共享多选一律不启用，保持旧版式。
             const perSlot = perSlotPrompts(response, runtime.answerSlots);
-            const sharedPromptNodes = passageResponseComplete ? [] : perSlot
+            const sharedPromptNodes = (perSlot
               ? (response.prompt ?? []).filter((node) => !perSlot.claimedNodeIds.has(node.id))
-              : response.prompt;
+              : response.prompt)?.filter((node) => !isPassageTargetPrompt(node, response, props, passageSlots));
             // Text completion is rendered as one canonical stimulus document
             // with inline slots. Once every response slot is present there,
             // the detached response list would duplicate the student view;
@@ -1267,9 +1331,9 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
             return <section key={response.responseGroupId} className={`v2-response-group${props.selectedId === response.responseGroupId ? " is-selected" : ""}`} data-response-group-id={response.responseGroupId} data-assignment={response.assignment} onClick={(event) => { if (props.mode === "author") { event.stopPropagation(); props.onSelect?.(response.responseGroupId); } }}>
               {(task as TaskGroupV2).responseGroups.length > 1 ? <GroupDeleteMenu canvas={props} scope="response" taskId={task.taskId} responseGroupId={response.responseGroupId} slotIds={response.slotIds} /> : null}
               {sharedPromptNodes?.length ? <div className="v2-response-prompt"><ContentNodes nodes={sharedPromptNodes} canvas={props} /></div> : null}
-              {passageResponseComplete ? <QuestionAppendButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} /> : inlineStimulusComplete ? null : unordered ? <fieldset className="v2-shared-selection" data-option-list={props.mode === "author" ? "" : undefined}><legend>Select {response.cardinality.exact || response.slotIds.length} options for {response.slotIds.map((slotId) => runtime.questionDisplayMap[slotId]).join(", ")}</legend>{options.map((option, optionIndex) => { const checked = response.slotIds.some((slotId) => (canvasAnswers[slotId] ?? []).includes(option.label)); return <label key={option.optionId} className={`v2-choice-item${checked ? " is-checked" : ""}`} {...optionRowProps(option)}><OptionDragHandle canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} options={options} index={optionIndex} /><input type="checkbox" value={option.label} checked={checked} disabled={props.locked || (!checked && unorderedSelected >= unorderedLimit)} onChange={(event) => { const selected = Array.from(new Set(response.slotIds.flatMap((slotId) => canvasAnswers[slotId] ?? []).filter((value) => value !== option.label))).slice(0, response.slotIds.length); if (event.target.checked) selected.push(option.label); response.slotIds.forEach((slotId, index) => setOption(slotId, selected[index] ?? "", Boolean(selected[index]), false, "unordered_set")); }} /><span><strong>{option.label}</strong>{optionContentDuplicatesLabel(option) ? null : <> <ContentNodes nodes={option.content} canvas={props} /></>}</span><OptionDeleteButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} option={option} count={options.length} /></label>; })}<div className="v2-slot-summary">{response.slotIds.map((slotId) => <span key={slotId} className="v2-slot-chip" data-question-id={slotId}>{runtime.questionDisplayMap[slotId]}: {(canvasAnswers[slotId] ?? []).join(", ") || "—"}</span>)}</div></fieldset> : <div className="v2-slot-list">{response.slotIds.map((slotId, index) => {
+              {inlineStimulusComplete ? null : unordered ? <fieldset className="v2-shared-selection" data-option-list={props.mode === "author" ? "" : undefined}><legend>Select {response.cardinality.exact || response.slotIds.length} options for {response.slotIds.map((slotId) => runtime.questionDisplayMap[slotId]).join(", ")}</legend>{options.map((option, optionIndex) => { const checked = response.slotIds.some((slotId) => (canvasAnswers[slotId] ?? []).includes(option.label)); return <label key={option.optionId} className={`v2-choice-item${checked ? " is-checked" : ""}`} {...optionRowProps(option)}><OptionDragHandle canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} options={options} index={optionIndex} /><input type="checkbox" value={option.label} checked={checked} disabled={props.locked || (!checked && unorderedSelected >= unorderedLimit)} onChange={(event) => { const selected = Array.from(new Set(response.slotIds.flatMap((slotId) => canvasAnswers[slotId] ?? []).filter((value) => value !== option.label))).slice(0, response.slotIds.length); if (event.target.checked) selected.push(option.label); response.slotIds.forEach((slotId, index) => setOption(slotId, selected[index] ?? "", Boolean(selected[index]), false, "unordered_set")); }} /><span><strong>{option.label}</strong>{optionContentDuplicatesLabel(option) ? null : <> <ContentNodes nodes={option.content} canvas={props} /></>}</span><OptionDeleteButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} option={option} count={options.length} /></label>; })}<div className="v2-slot-summary">{response.slotIds.map((slotId) => <span key={slotId} className="v2-slot-chip" data-question-id={slotId}>{runtime.questionDisplayMap[slotId]}: {(canvasAnswers[slotId] ?? []).join(", ") || "—"}</span>)}</div></fieldset> : <div className="v2-slot-list">{response.slotIds.map((slotId, index) => {
                 const slot = runtime.answerSlots[slotId];
-                if (!slot) return null;
+                if (!slot || passageSlots.has(slotId)) return null;
                 const values = canvasAnswers[slotId] ?? [];
                 const textEntry = slot.interaction === "text" || response.kind === "text_entry";
                 const hostPromptNode = perSlot?.hostNodeBySlotId.get(slotId);
@@ -1281,9 +1345,7 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
                   : slot.interaction === "select"
                     ? <select className="v2-select-answer" disabled={props.locked} data-question-id={slotId} aria-label={`Answer ${runtime.questionDisplayMap[slotId]}`} value={values[0] ?? ""} onChange={(event) => setOption(slotId, event.target.value, true, false)}><option value="">Select…</option>{options.map((option) => <option key={option.optionId} value={option.label}>{option.label}</option>)}</select>
                     : slot.interaction === "dragdrop"
-                      ? slot.hostType === "passage_paragraph"
-                        ? <span className="v2-passage-target-reference">{paragraphLabel ? `Paragraph ${paragraphLabel}` : "Passage paragraph"}</span>
-                        : <AnswerDropTarget canvas={props} slotId={slotId} placement="row" />
+                      ? <AnswerDropTarget canvas={props} slotId={slotId} placement="row" />
                       : options.length
                         ? <div className={`v2-choice-options${isTfngOptionSet(options) ? " v2-tfng-options" : ""}`} data-option-list={props.mode === "author" ? "" : undefined}>{options.map((option, optionIndex) => <label key={`${slotId}-${option.optionId}`} className={`v2-choice-item${values.includes(option.label) ? " is-checked" : ""}`} {...optionRowProps(option)}><OptionDragHandle canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} options={options} index={optionIndex} /><input disabled={props.locked} type={slot.interaction === "checkbox" ? "checkbox" : "radio"} name={slotId} value={option.label} checked={values.includes(option.label)} onChange={(event) => setOption(slotId, option.label, event.target.checked, slot.interaction === "checkbox")} /><span><strong>{option.label}</strong>{optionContentDuplicatesLabel(option) ? null : <> <ContentNodes nodes={option.content} canvas={props} /></>}</span><OptionDeleteButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} option={option} count={options.length} /></label>)}</div>
                         : <input className="v2-text-answer" readOnly={props.locked} type="text" name={slotId} value={values[0] ?? ""} aria-label={`Answer ${runtime.questionDisplayMap[slotId]}`} onChange={(event) => setText(slotId, event.target.value)} />;

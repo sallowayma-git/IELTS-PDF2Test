@@ -1039,6 +1039,7 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
             onTextCommand={cloudReviewing ? undefined : ({ nodeId, expectedText, text }) =>
               editor.applyCommand({ op: "set_text", nodeId, expectedText, text })
             }
+            onInstructionFormat={cloudReviewing ? undefined : editor.applyPatch}
             onAnswerChange={cloudReviewing ? undefined : (slotId, value) => editor.applyCommand({ op: "set_answer", slotId, value })}
             onStructureAction={cloudReviewing ? undefined : applyStructureAction}
           />
