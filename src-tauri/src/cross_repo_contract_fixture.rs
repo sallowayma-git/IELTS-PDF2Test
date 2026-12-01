@@ -75,6 +75,7 @@ fn writing_job(task_type: &str, prompt_text: &str) -> WritingJob {
         task_type: task_type.to_string(),
         exam_id: format!("cross-contract-{task_type}"),
         prompt_text: prompt_text.to_string(),
+        prompt_image: String::new(),
         suggested_word_count: if task_type == "task2" { 250 } else { 150 },
         status: WritingJobStatus::ExportReady,
         created_at: now,

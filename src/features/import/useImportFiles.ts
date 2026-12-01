@@ -64,7 +64,12 @@ export function useImportFiles(onRowsChanged: () => void) {
         const plan = splitImportPlan(files, options.decisions);
         if (plan.reading.length) await enqueue(plan.reading, "reading");
         for (const { file, audio, answerFiles } of plan.listening) {
-          const [item] = await enqueue([{ ...file, answerFiles }], "listening");
+          const created = await enqueue([{ ...file, answerFiles }], "listening");
+          if (created.length > 1 && audio.length) {
+            rejected.push({ name: file.name, reason: "这份文件生成了多道听力题，音频尚未绑定。请在各题工作区核对内容后分别添加音频。" });
+            continue;
+          }
+          const [item] = created;
           if (!item) continue;
           rejected.push(...await bindListeningAssignments(item.id, item.title, audio, async (itemId, partOrdinal, path) => {
             setStageMessage(`正在保存「${item.title}」的 Part ${partOrdinal} 音频`);

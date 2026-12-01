@@ -24,7 +24,7 @@ import {
   type PaperSelection,
   type ReadingPart
 } from "./paperSelection";
-import { WritingPanel } from "./WritingPanel";
+import { WritingLibraryPanel } from "./WritingLibraryPanel";
 import {
   LIBRARY_SECTIONS, READING_FILTERS, librarySectionPath, matchesReadingFilter,
   resolveLibrarySection, resolveReadingFilter, type LibrarySection, type ReadingPartFilter
@@ -358,10 +358,9 @@ export function LibraryPage({ intent, pickItemId, modality, part }: {
         <div className="library-header-top">
           <div>
             <h1>题库</h1>
-            <p className="library-background-note">按阅读、听力和写作管理题目。识别完成的题在「导入」页确认后进入题库。</p>
+            <p className="library-background-note">按阅读、听力和写作查看、检索与管理已保存的题目。</p>
           </div>
           <div className="button-row">
-            <button className="ghost small" data-testid="library-import" onClick={() => go("/import")}>导入</button>
             <button className="ghost small" data-testid="library-trash-open" onClick={() => setShowTrash(true)}>
               回收站（{trashRows.length}）
             </button>
@@ -435,7 +434,7 @@ export function LibraryPage({ intent, pickItemId, modality, part }: {
       </> : null}
 
       <section className="library-section-view library-writing-section" hidden={section !== "writing"} data-testid="library-writing-section">
-        <WritingPanel refresh={store.refresh} />
+        <WritingLibraryPanel />
       </section>
     </section>
   );

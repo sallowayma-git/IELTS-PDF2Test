@@ -98,10 +98,18 @@ fn clean_file_stem(name: &str) -> String {
 }
 
 fn list_pdf_files_in_dir(dir: PathBuf) -> CommandResult<Vec<PickedSourcePath>> {
-    let mut files = fs::read_dir(&dir)
-        .map_err(|error| error.to_string())?
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
+    fn collect(dir: &std::path::Path, paths: &mut Vec<PathBuf>) -> CommandResult<()> {
+        for entry in fs::read_dir(dir).map_err(|error| error.to_string())? {
+            let entry=entry.map_err(|error|error.to_string())?;
+            let kind=entry.file_type().map_err(|error|error.to_string())?;
+            if kind.is_dir() { collect(&entry.path(), paths)?; }
+            else if kind.is_file() { paths.push(entry.path()); }
+        }
+        Ok(())
+    }
+    let mut paths=Vec::new();
+    collect(&dir,&mut paths)?;
+    let mut files=paths.into_iter()
         .filter(|path| {
             path.is_file()
                 && path
@@ -126,7 +134,7 @@ fn list_pdf_files_in_dir(dir: PathBuf) -> CommandResult<Vec<PickedSourcePath>> {
             }
         })
         .collect::<Vec<_>>();
-    files.sort_by(|left, right| left.name.cmp(&right.name));
+    files.sort_by(|left, right| left.name.cmp(&right.name).then_with(||left.path.cmp(&right.path)));
     Ok(files)
 }
 
@@ -706,5 +714,22 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+
+#[cfg(test)]
+mod mixed_folder_tests {
+    #[test]
+    fn pdf_folder_import_includes_nested_files_without_following_directory_symlinks() {
+        let root=std::env::temp_dir().join(format!("mixed-folder-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("reading.pdf"),b"fixture").unwrap();
+        std::fs::write(root.join("nested/mixed.PDF"),b"fixture").unwrap();
+        std::fs::write(root.join("nested/audio.wav"),b"fixture").unwrap();
+        let files=super::list_pdf_files_in_dir(root.clone()).unwrap();
+        assert_eq!(files.len(),2);
+        assert!(files.iter().any(|file|file.path.contains("nested")));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

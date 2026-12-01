@@ -510,6 +510,7 @@ fn merge_direct_chunks(chunks: Vec<Value>) -> Value {
 
     let mut merged = Map::new();
     let mut task_groups: Vec<Value> = Vec::new();
+    let mut listening_parts: Vec<Value> = Vec::new();
     let mut answer_slots = Map::new();
     let mut answer_key = Map::new();
     let mut warnings: Vec<String> = Vec::new();
@@ -523,6 +524,11 @@ fn merge_direct_chunks(chunks: Vec<Value>) -> Value {
             let prefix = format!("chunk{index}-");
             rewrite_chunk_ids(&mut chunk, &prefix);
             redirect_passage_hosts(&mut chunk, &labels, &source_labels);
+        }
+        if let Some(parts) = chunk.get("parts").and_then(Value::as_array) {
+            // Preserve printed Part identities across page chunks. References are
+            // rebuilt from merged question numbers during normalization.
+            listening_parts.extend(parts.iter().cloned());
         }
         if let Some(groups) = chunk.get("taskGroups").and_then(Value::as_array) {
             task_groups.extend(groups.iter().cloned());
@@ -571,6 +577,7 @@ fn merge_direct_chunks(chunks: Vec<Value>) -> Value {
                 .to_string(),
         );
     }
+    if !listening_parts.is_empty() { merged.insert("parts".into(), Value::Array(listening_parts)); }
     merged.insert("taskGroups".to_string(), Value::Array(task_groups));
     merged.insert("answerSlots".to_string(), Value::Object(answer_slots));
     merged.insert("answerKey".to_string(), Value::Object(answer_key));
@@ -2304,7 +2311,10 @@ fn normalize_listening_structure(document: &mut Value, raw: &Value) {
     let mut part_numbers = std::collections::BTreeMap::<u64, Vec<u64>>::new();
     for slot in slots.values() {
         if let Some(n) = slot["questionNumber"].as_u64().filter(|n| *n > 0) {
-            part_numbers.entry((n - 1) / 10 + 1).or_default().push(n);
+            let declared = raw["parts"].as_array().into_iter().flatten().find(|part| {
+                part["expectedQuestionNumbers"].as_array().is_some_and(|numbers| numbers.iter().any(|number| number.as_u64()==Some(n)))
+            }).and_then(|part| part["partId"].as_str()).and_then(|id| id.strip_prefix("part-")).and_then(|id|id.parse::<u64>().ok()).filter(|part| (1..=8).contains(part));
+            part_numbers.entry(declared.unwrap_or((n - 1) / 10 + 1)).or_default().push(n);
         }
     }
     let mut parts = Vec::new();
@@ -2333,7 +2343,7 @@ fn normalize_listening_structure(document: &mut Value, raw: &Value) {
             .collect();
         let label = raw["parts"]
             .as_array()
-            .and_then(|parts| parts.get(ordinal as usize - 1))
+            .and_then(|parts| parts.iter().find(|part|part["partId"].as_str()==Some(format!("part-{ordinal}").as_str())).or_else(||parts.get(ordinal as usize - 1)))
             .and_then(|p| p["displayLabel"].as_str())
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
@@ -2342,7 +2352,7 @@ fn normalize_listening_structure(document: &mut Value, raw: &Value) {
     }
     let complete = parts.len() == 4
         && parts.iter().enumerate().all(|(i, p)| {
-            p["expectedQuestionNumbers"]
+            p["partId"] == format!("part-{}", i + 1) && p["expectedQuestionNumbers"]
                 == json!(((i as u64 * 10 + 1)..=(i as u64 * 10 + 10)).collect::<Vec<_>>())
         });
     document["listening"] = json!({"scope":if complete {"complete_exam"} else {"partial_practice"},"parts":parts,"playbackPolicy":{
@@ -2867,6 +2877,20 @@ mod tests {
             source_document_id: "document-import-20261014000000-abcd1234".to_string(),
             generated_at: "2026-10-14T00:00:00Z".to_string(),
         }
+    }
+
+    #[test]
+    fn listening_ai_chunks_keep_printed_part_identity_in_one_exam() {
+        let first=json!({"parts":[{"partId":"part-2","displayLabel":"PART 2","expectedQuestionNumbers":[1]}],"taskGroups":[{"taskId":"group-1","responseGroups":[{"slotIds":["q1"]}]}],"answerSlots":{"q1":{"questionNumber":1}},"answerKey":{}});
+        let second=json!({"parts":[{"partId":"part-4","displayLabel":"PART 4","expectedQuestionNumbers":[11]}],"taskGroups":[{"taskId":"group-1","responseGroups":[{"slotIds":["q11"]}]}],"answerSlots":{"q11":{"questionNumber":11}},"answerKey":{}});
+        let merged=merge_direct_chunks(vec![first,second]);
+        let mut document=merged.clone();
+        normalize_listening_structure(&mut document,&merged);
+        assert_eq!(document["listening"]["parts"].as_array().unwrap().len(),2);
+        assert_eq!(document["listening"]["parts"][0]["partId"],"part-2");
+        assert_eq!(document["listening"]["parts"][1]["partId"],"part-4");
+        assert_eq!(document["listening"]["parts"][1]["displayLabel"],"PART 4");
+        assert_ne!(document["listening"]["parts"][0]["taskIds"],document["listening"]["parts"][1]["taskIds"]);
     }
 
     #[test]
@@ -5107,5 +5131,59 @@ mod real_model_tests {
             succeeded > 0,
             "至少一份样本必须成功（否则是链路/配置问题，不是模型波动）"
         );
+    }
+}
+
+/// Coarse routing and writing extraction share the reading/listening gateway,
+/// evidence builder, credentials, timeout, per-job budget and usage audit.
+pub(crate) fn run_import_evidence_mode(
+    root: &std::path::Path,
+    job_id: &str,
+    profile_id: &str,
+    output_mode: &str,
+) -> CommandResult<Value> {
+    let job = load_job(root, job_id)?;
+    let profile = find_profile(root, profile_id)?;
+    let (source, path) = crate::auto_pipeline::main_source_for_cloud(root, &job)?;
+    let mut texts = pdf_page_text_layers(&path);
+    let coarse=output_mode=="modality_manifest";
+    let scope: std::collections::BTreeSet<usize> = if coarse {
+        let saved:Value=crate::util::read_json(&crate::util::job_dir(root,job_id).join("coarse-review-pages.json"))?;
+        saved["pages"].as_array().into_iter().flatten().filter_map(Value::as_u64).take(6).map(|p|p as usize).collect()
+    }else{std::collections::BTreeSet::new()};
+    if coarse {texts.retain(|(page,_)|scope.contains(page));}
+    let needs_images=!coarse || scope.iter().any(|page|texts.iter().find(|(index,_)|index==page).is_none_or(|(_,text)|text.chars().filter(|c|!c.is_whitespace()).count()<80));
+    let mut images=if needs_images {
+        crate::auto_pipeline::main_pdf_vision_extraction(root,&job).map(|(images,_)|images).unwrap_or_else(|error|json!({"pages":[],"warnings":[format!("Page images unavailable: {error}")]}))
+    }else{json!({"pages":[]})};
+    if coarse {
+        if let Some(pages)=images["pages"].as_array_mut(){pages.retain(|page|page["pageIndex"].as_u64().is_some_and(|page|scope.contains(&(page as usize)) && texts.iter().find(|(index,_)|*index==page as usize).is_none_or(|(_,text)|text.chars().filter(|c|!c.is_whitespace()).count()<80)));}
+        for (_,text) in &mut texts {
+            if text.chars().count()>1000 {
+                let head=text.chars().take(800).collect::<String>();
+                let tail=text.chars().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect::<String>();
+                *text=format!("{head}\n[page text excerpt; classification only]\n{tail}");
+            }
+        }
+    }
+    let mut input = make_direct_input(root, &profile, &job, profile_id, &source, &path, &texts, &images, None);
+    input["outputMode"] = json!(output_mode);
+    input["examples"] = json!([]);
+    input["example"] = Value::Null;
+    if coarse {
+        let limit=input["profile"]["maxOutputTokens"].as_u64().unwrap_or(1500).min(1500);
+        input["profile"]["maxOutputTokens"]=json!(limit);
+        crate::util::write_json(&crate::util::job_dir(root,job_id).join("coarse-evidence-summary.json"),&json!({"pages":scope,"textCharacters":texts.iter().map(|(_,text)|text.chars().count()).sum::<usize>(),"imageCount":crate::parser::image_count_from_extraction(&images),"maxOutputTokens":limit}))?;
+    }
+    let result = run_llm_gateway(root, job_id, DIRECT_COMMAND_NAME, &input, load_llm_api_key(root, profile_id).as_deref())?;
+    crate::util::write_json(&crate::util::job_dir(root, job_id).join(format!("{output_mode}.json")), &result)?;
+    Ok(result)
+}
+
+pub(crate) fn import_mode_system(mode: &str) -> Option<&'static str> {
+    match mode {
+        "modality_manifest" => Some(include_str!("../resources/cloud-direct/mixed/sections.md")),
+        "writing_tasks" => Some(include_str!("../resources/cloud-direct/mixed/writing.md")),
+        _ => None,
     }
 }

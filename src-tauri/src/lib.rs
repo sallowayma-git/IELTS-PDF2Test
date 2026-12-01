@@ -109,7 +109,7 @@ mod util;
 mod validator;
 mod workflow_state;
 mod writing_store;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 pub type CommandResult<T> = Result<T, String>;
@@ -1453,12 +1453,30 @@ async fn import_files(
     Ok(processing::commands::import_files_result_to_value(result))
 }
 
-/// 导入抽屉的「整套卷子」预览：逐文件给出按 Passage 拆分的计划（两篇以上才有段）。
 #[tauri::command]
-async fn plan_import_split(paths: Vec<String>, app: AppHandle) -> CommandResult<Value> {
+async fn plan_mixed_import(input: processing::mixed_import::PlanInput, app: AppHandle) -> CommandResult<Value> {
+    let root=app_root(&app)?;
+    let result=tauri::async_runtime::spawn_blocking(move || processing::mixed_import::plan_at_root(&root,input)).await.map_err(|e|e.to_string())??;
+    serde_json::to_value(result).map_err(|e|e.to_string())
+}
+#[tauri::command]
+async fn commit_mixed_import(input: processing::mixed_import::CommitInput, app: AppHandle) -> CommandResult<Value> {
+    let root=app_root(&app)?;
+    let result=tauri::async_runtime::spawn_blocking(move || processing::mixed_import::commit_at_root(&root,input)).await.map_err(|e|e.to_string())??;
+    let _ = app.emit("mixed-import://completed", &result);
+    serde_json::to_value(result).map_err(|e|e.to_string())
+}
+
+/// 导入预览：阅读按 Passage 分篇；听力在同一题稿内预览 Part 页码和题号。
+#[tauri::command]
+async fn plan_import_split(paths: Vec<String>, modality: Option<String>, app: AppHandle) -> CommandResult<Value> {
     let root = app_root(&app)?;
     let previews = tauri::async_runtime::spawn_blocking(move || {
-        let previews = processing::pdf_split::preview_import_split(&paths);
+        let previews = if modality.as_deref() == Some("listening") {
+            processing::listening_preview::preview_listening_import(&paths)
+        } else {
+            processing::pdf_split::preview_import_split(&paths)
+        };
         // Preflight happens before jobs exist. Keep its result available for
         // customer diagnostics without storing extracted document text.
         let log = root.join("logs/import-split-preflight.jsonl");
@@ -1878,6 +1896,22 @@ async fn export_nas_library(input: Value, app: AppHandle) -> CommandResult<Value
 // 会写根级 `resources/`、且不要求套题（paper），是已被 V1.1 取代的旧布局回流入口（审计 A3）；
 // 生产发布只走 `publish_items`（必须带 paper）。核心函数保留给测试使用。
 
+#[tauri::command]
+async fn get_writing_import_source(job_id: String, app: AppHandle) -> CommandResult<Value> {
+    let path=util::safe_writing_job_dir(&app_root(&app)?, &job_id)?.join("source-import.json");
+    if path.exists() { util::read_json(&path) } else { Ok(Value::Null) }
+}
+#[tauri::command]
+async fn open_writing_source(job_id: String, app: AppHandle) -> CommandResult<()> {
+    let path=util::safe_writing_job_dir(&app_root(&app)?, &job_id)?.join("source.pdf");
+    tauri_plugin_opener::open_path(path.to_string_lossy().to_string(), None::<String>).map_err(|e|e.to_string())
+}
+
+#[tauri::command]
+async fn read_writing_image(path: String) -> CommandResult<String> {
+    writing_store::read_writing_image(std::path::Path::new(&path))
+}
+
 // ---------- 写作题库命令（独立模型，不污染阅读 ImportJob）----------
 #[tauri::command]
 async fn create_writing_job(input: Value, app: AppHandle) -> CommandResult<Value> {
@@ -1928,6 +1962,9 @@ async fn update_writing_job(job_id: String, patch: Value, app: AppHandle) -> Com
         }
         if let Some(exam_id) = parsed.exam_id {
             job.exam_id = exam_id;
+        }
+        if let Some(prompt_image) = parsed.prompt_image {
+            job.prompt_image = prompt_image;
         }
         if let Some(prompt_text) = parsed.prompt_text {
             job.prompt_text = prompt_text;
@@ -2267,6 +2304,8 @@ pub fn run() {
             choose_cloud_comparison,
             import_files,
             plan_import_split,
+            plan_mixed_import,
+            commit_mixed_import,
             listening_audio::commands::detect_import_modality,
             listening_audio::commands::bind_listening_audio,
             listening_audio::commands::bind_listening_audio_folder,
@@ -2331,6 +2370,9 @@ pub fn run() {
             export_nas_library,
             export_writing_library,
             create_writing_job,
+            read_writing_image,
+            get_writing_import_source,
+            open_writing_source,
             list_writing_jobs,
             get_writing_job,
             update_writing_job,

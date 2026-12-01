@@ -134,3 +134,12 @@ describe("题库页「退回待确认」", () => {
     expect(onUnconfirm).toHaveBeenCalledWith("draft");
   });
 });
+
+
+it("导入默认阅读，整卷和文件夹入口排在最后", () => {
+  mocks.rows = [];
+  render(<ImportPage />);
+  const buttons = within(screen.getByRole("navigation", { name: "导入分类" })).getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual(["阅读导入", "听力导入", "写作导入", "整卷 / 文件夹导入"]);
+  expect(buttons[0].getAttribute("aria-current")).toBe("page");
+});

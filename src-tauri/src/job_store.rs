@@ -33,6 +33,9 @@ pub(crate) fn load_job(root: &Path, job_id: &str) -> CommandResult<ImportJob> {
 pub(crate) fn save_job(root: &Path, job: &ImportJob) -> CommandResult<()> {
     validate_path_segment("job_id", &job.job_id)?;
     write_json(&job_dir(root, &job.job_id).join("job.json"), job)?;
+    // Internal source/evidence records are retained for the gateway and provenance,
+    // but must never become authoring questions in either library generation.
+    if job_dir(root, &job.job_id).join("mixed-import-internal.json").exists() { return Ok(()); }
     // 双写题库 DB（失败记日志但不阻断主流程，文件仍是导出源）。
     if let Err(error) = crate::library_commands::upsert_reading_job(root, job) {
         eprintln!(
@@ -64,6 +67,7 @@ pub(crate) fn list_saved_jobs(
     for entry in fs::read_dir(jobs_root).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let path = entry.path().join("job.json");
+        if entry.path().join("mixed-import-internal.json").exists() { continue; }
         if path.exists() {
             jobs.push(read_json::<ImportJob>(&path)?);
         }

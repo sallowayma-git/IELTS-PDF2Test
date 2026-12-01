@@ -64,6 +64,7 @@ fn build_writing_manifest(sources: &[Value]) -> CommandResult<String> {
 
 /// 校验单个写作 job 可导出：taskType 合法 + promptText 非空。
 fn validate_writing_job_for_export(job: &WritingJob) -> CommandResult<()> {
+    crate::writing_store::validate_prompt_image(&job.prompt_image)?;
     if !WRITING_TASK_TYPES.contains(&job.task_type.as_str()) {
         return Err(format!(
             "writing_export_invalid_task_type:{}:{}",
@@ -265,6 +266,7 @@ mod tests {
             task_type: task_type.to_string(),
             exam_id: exam_id.to_string(),
             prompt_text: prompt_text.to_string(),
+            prompt_image: String::new(),
             suggested_word_count: if task_type == "task2" { 250 } else { 150 },
             status: WritingJobStatus::ExportReady,
             created_at: now,
@@ -275,7 +277,8 @@ mod tests {
     #[test]
     fn export_writing_library_core_writes_writing_exams_subdir() {
         let root = temp_root();
-        let task1 = make_job("task1", "wt-task1-fixture", "Task 1 prompt");
+        let mut task1 = make_job("task1", "wt-task1-fixture", "Task 1 prompt");
+        task1.prompt_image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=".into();
         let task2 = make_job("task2", "wt-task2-fixture", "Task 2 prompt");
         save_writing_job(&root, &task1).unwrap();
         save_writing_job(&root, &task2).unwrap();
@@ -292,6 +295,11 @@ mod tests {
         assert!(writing_exams_dir.join("manifest.js").exists());
         assert!(writing_exams_dir.join("task1.js").exists());
         assert!(writing_exams_dir.join("task2.js").exists());
+        let reloaded = crate::writing_store::load_writing_job(&root, &task1.job_id).unwrap();
+        assert_eq!(reloaded.prompt_image, task1.prompt_image);
+        let wrapper = fs::read_to_string(writing_exams_dir.join("task1.js")).unwrap();
+        assert!(wrapper.contains(&task1.prompt_image));
+        assert!(wrapper.contains("promptImage"));
         assert_eq!(
             result.pointer("/writingExamsDir").and_then(Value::as_str),
             Some(writing_exams_dir.to_string_lossy().as_ref())

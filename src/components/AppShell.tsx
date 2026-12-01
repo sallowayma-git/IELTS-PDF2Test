@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { ChartColumn, FileInput, Library, Settings2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChartColumn, FileInput, Library, Settings2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { RouteState } from "../app/router";
 import { go } from "../app/router";
 import wonderLogo from "../assets/wonder-ielts-logo-square.png";
@@ -23,22 +23,39 @@ export function AppShell({
   importBadge?: number;
   children: ReactNode;
 }) {
-  const immersive = route.name === "workspace";
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return window.localStorage.getItem("ielts-author-studio.sidebar-collapsed.v1") === "1"; }
+    catch { return false; }
+  });
+  const toggleSidebar = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try { window.localStorage.setItem("ielts-author-studio.sidebar-collapsed.v1", next ? "1" : "0"); } catch { /* The toggle still works when browser storage is unavailable. */ }
+  };
+  const toggleLabel = collapsed ? "展开侧边栏" : "折叠侧边栏";
+  const immersive = route.name === "workspace" || route.name === "writing-workspace";
 
   return (
-    <div className={`shell ${immersive ? "shell-immersive" : ""}`}>
+    <div className={`shell${immersive ? " shell-immersive" : collapsed ? " sidebar-collapsed" : ""}`}>
       {immersive ? null : (
         <aside className="sidebar">
           <div className="sidebar-header">
-            <button className="brand" onClick={() => go("/library")}>
-              <img className="brand-mark" src={wonderLogo} alt="Wonder IELTS" />
-              <span className="brand-copy">
-                <strong>IELTS Author</strong>
-                <small>题库工作台</small>
+            <button className="brand" onClick={toggleSidebar} aria-label={toggleLabel} title={toggleLabel}
+              aria-expanded={!collapsed} aria-controls="app-sidebar-navigation" data-testid="sidebar-toggle">
+              <span className="brand-identity">
+                <img className="brand-mark" src={wonderLogo} alt="Wonder IELTS" />
+                <span className="brand-copy">
+                  <strong>IELTS Author</strong>
+                  <small>题库工作台</small>
+                </span>
+              </span>
+              <span className="brand-toggle-hint" aria-hidden="true">
+                {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+                <span>{collapsed ? "展开" : "折叠"}</span>
               </span>
             </button>
           </div>
-          <nav className="primary-nav" aria-label="主导航">
+          <nav id="app-sidebar-navigation" className="primary-nav" aria-label="主导航">
             {NAV.map((entry) => (
               <button
                 key={entry.path}
@@ -46,6 +63,7 @@ export function AppShell({
                 aria-current={route.name === entry.match ? "page" : undefined}
                 onClick={() => go(entry.path)}
                 title={entry.label}
+                aria-label={`${entry.label}${entry.match === "import" && importBadge ? `，${importBadge} 项待处理` : ""}`}
                 data-testid={`nav-${entry.match}`}
               >
                 <span className="nav-short" aria-hidden="true"><entry.icon size={18} strokeWidth={1.8} /></span>

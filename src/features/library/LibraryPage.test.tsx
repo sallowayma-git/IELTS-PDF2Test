@@ -87,16 +87,20 @@ describe("题库信息分层", () => {
     await waitFor(() => expect(mocks.listWriting).toHaveBeenCalledTimes(1));
   });
 
-  it("写作独立显示，切换分类保留未保存的写作草稿", async () => {
+  it("写作题库只展示已保存题目，筛选与预览不混入录入表单", async () => {
     render(<Harness initialHash="/library?modality=writing" />);
-    const prompt = await screen.findByRole("textbox", { name: "题目内容" });
-    fireEvent.change(prompt, { target: { value: "未保存的草稿" } });
-    expect(screen.queryByTestId("paper-composer")).toBeNull();
-    expect(screen.queryByRole("searchbox")).toBeNull();
-    await navigate(tab("阅读"));
+    await screen.findByText("原文");
     expect(screen.queryByRole("textbox", { name: "题目内容" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建写作任务" })).toBeNull();
+    expect(screen.queryByTestId("writing-image-input")).toBeNull();
+    expect(screen.queryByTestId("library-import")).toBeNull();
+    expect(screen.queryByTestId("paper-composer")).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索写作题目" }), { target: { value: "写作测试" } });
+    await navigate(tab("阅读"));
+    expect(screen.queryByRole("complementary", { name: "写作题目预览" })).toBeNull();
     await navigate(tab("写作"));
-    expect((screen.getByRole("textbox", { name: "题目内容" }) as HTMLTextAreaElement).value).toBe("未保存的草稿");
+    expect((screen.getByRole("searchbox", { name: "搜索写作题目" }) as HTMLInputElement).value).toBe("写作测试");
+    expect(screen.getByText("原文")).toBeTruthy();
     expect(mocks.listWriting).toHaveBeenCalledTimes(1);
   });
 

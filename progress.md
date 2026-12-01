@@ -2646,3 +2646,34 @@ User approved plan and parallel agents. Clean baseline 4217459. Owners: root clo
 - Added real-canvas read-only interaction tests and updated the comparison renderer's old inert assertion to read-only controls. Added lock-during-drag regression. Full frontend: 557 passed; check/build passed; git diff --check passed.
 - Test development errors: jsdom scroll spy was attached to the wrong target (fixed using findTargetElement); test fixture figure required display (added); old comparison test asserted inert (replaced with behavior-appropriate assertions). Temporary browser fixture lacked stimulus (initialized).
 - Browser controlled-IPC evidence: both panes scroll during review; question navigation and source drawer work; no edit/save on text click; editing available after simulated completion. Native Tauri debug build passed. Existing native UI validation gap remains explicitly recorded.
+
+## 2026-12-01 混合 PDF 导入
+已检查真实 Tauri import_files、cloud_direct、LLM 网关及写作保存路径；保留之前工作区修改。
+
+已实现混合科目计划与提交、共享/未知页保护、来源存档、提交锁与重复导入保护；首次 cargo check 通过。已接整卷/文件夹界面和可跳过 AI 选项，正在运行真实 PDF 命令层回归。
+
+验证：真实 9 页混合 PDF 在命令层产出 3 篇阅读、1 道 4-Part 听力、2 道写作草稿，来源页码与重复提交回归通过（4 项）。新增界面的人工添加片段 JSX 多写了括号，TypeScript 检查发现后已修正。
+
+听力长输出分块合并补回模型声明的 Part 身份，保留 printed Part 与题组引用；文件夹导入扩展为递归读取子目录 PDF（不跟随目录符号链接）。首次该改动编译提示 Path 未导入，已改为完整 std::path::Path。
+
+已通过共享真实 HTTP 网关的本地模拟模型测试（粗切全 PDF、写作仅对应来源片段），以及 AI 意外按 Part 返回碎片时的同题聚合测试。前端新增 6 项粗切界面/API 测试通过。新增 mixed 完成事件刷新写作列表，同时保护未保存编辑不被事件覆盖。
+
+完整前端测试 826 项通过（87 文件）；cloud_direct 回归 40 通过、2 忽略；mixed 命令层 13 项相关测试通过，包括真实 9 页 PDF 分流、本地 HTTP 模拟网关、缺页/共享页/未知页、递归文件夹和重复提交。生产构建通过。尚未验证真实模型准确率与 Tauri 全链 UI。
+
+最终产品路径审查发现 save_job 会双写旧题库，list_jobs 与迁移还会扫描内部证据 job。已增加来源内部标记（首次 save 前落盘），并在双写、列表与迁移中跳过，避免粗切来源记录被误显示为题目；补充混合 PDF 真实命令层回归验证仅有 4 条 reading/listening job，写作仍为独立 2 条。
+
+内部来源隔离回归通过；最后一轮本地模拟 HTTP 网关测试暴露 macOS 接收 socket 继承非阻塞标志导致读取 WouldBlock 的测试夹具竞态，已显式设为 blocking 后重跑。此前产品网关 reqwest 传输代码未出现该故障。
+
+收尾验证：修正本地 HTTP 测试夹具后 mixed 相关 13 项再次全部通过；来源内部隔离下真实 PDF 分流与网关测试均通过。浏览器前端批量选择/手动改科目/跳过已验证，页面保持打开；迁移及 job_store 回归也通过。未启动 Tauri 或实际云端模型。
+
+## 2026-12-01 入口简化与 token 预算跟进
+整卷/文件夹改为末位，默认阅读；边界 AI 辅助和写作 AI 提取均默认关闭。仅未知/文字稀少且无明确标题的页面可进入可选粗切 AI；一次最多核对 6 页，文字保留页首页尾摘录，页图仅用于文字稀少页并使用 low detail，输出上限 1500（尊重更低配置）。内容哈希+核对范围+提示词作为分类缓存键，复用结果不重复调用。后续阅读/听力识题 AI 不受该开关影响。
+
+减量回归：已验证粗切网关输出上限、有效结果缓存命中不重复调用；新增明确标题即使开启辅助也不调用 AI 的测试。前端 64 项通过。生产构建发现上轮新增 Testing Library 测试使用了不支持的 exact 查询选项，已移除该测试参数并重跑构建。
+
+收尾：64 项前端回归、14 项 mixed Rust 回归及生产构建通过。内置浏览器已验证阅读/听力/写作/整卷末位顺序，边界 AI checkbox 默认关闭；停留阅读导入页。真实云端 token 用量/识别率未测量，不报告百分比节省。
+
+## 2026-12-01 题库目录与写作导入分离
+找到根因：LibraryPage 直接挂载 WritingPanel，录入表单与创建按钮被带入题库。已独立 WritingLibraryPanel 并新增 /writing-items/:id 编辑路由，题库移除导入按钮/说明。只读目录保留筛选、搜索、预览与导出；导入面板保留录入与图片交互。旧组件测试把隐藏 DOM 文本当成不可见节点，已改为按可见语义角色验证分类切换。
+
+收尾：完整前端 833 项/89 文件通过，生产构建通过，更新原生 writing-bank 验收脚本以从导入页创建、题库查看/导出、独立编辑页删除（脚本语法检查通过，未运行 Windows 原生验收）。内置浏览器已检查阅读题库和写作题库，新写作目录为 0 题真实前端空态，未创建假题目；页面保持在写作题库。题库列表不再挂载任何写作录入/上传表单。

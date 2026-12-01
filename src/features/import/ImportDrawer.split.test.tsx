@@ -231,3 +231,39 @@ describe("ImportDrawer whole-test split", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe("听力分类入口", () => {
+  it("不依赖自动识别，为每份文件逐个确认音频", async () => {
+    const onImport = vi.fn();
+    render(<ImportDrawer open modality="listening" busy={false} rejected={[]} onClose={() => {}} onImport={onImport} />);
+    fireEvent.click(screen.getByTestId("import-pick-files"));
+    await screen.findByText("Test 1.pdf");
+    fireEvent.click(screen.getByTestId("import-start"));
+    await screen.findByTestId("listening-audio-dialog");
+    expect(mocks.detectImportModality).not.toHaveBeenCalled();
+    expect(mocks.planImportSplit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("listening-audio-later"));
+    expect(onImport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("listening-audio-later"));
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith([whole, single], {
+      [whole.path]: { modality: "listening", audio: [], answerFiles: [] },
+      [single.path]: { modality: "listening", audio: [], answerFiles: [] }
+    }));
+  });
+});
+
+it("skips a pending split preflight and ignores its late result", async () => {
+  let resolve!: (plans: unknown[]) => void;
+  mocks.planImportSplit.mockReturnValue(new Promise((done) => { resolve = done; }));
+  const onImport = vi.fn();
+  render(<ImportDrawer open modality="reading" busy={false} rejected={[]} onClose={() => {}} onImport={onImport} />);
+  fireEvent.click(screen.getByTestId("import-pick-files"));
+  await screen.findByText("Test 1.pdf");
+  fireEvent.click(screen.getByTestId("import-start"));
+  await screen.findByTestId("import-skip-checks");
+  fireEvent.click(screen.getByTestId("import-skip-checks"));
+  expect(onImport).toHaveBeenCalledWith([whole, single]);
+  resolve([plan()]);
+  await waitFor(() => expect(screen.queryByTestId("import-split-plan")).toBeNull());
+  expect(onImport).toHaveBeenCalledTimes(1);
+});

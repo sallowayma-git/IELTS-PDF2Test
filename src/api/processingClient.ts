@@ -81,6 +81,12 @@ export async function planImportSplit(paths: string[]): Promise<ImportSplitPrevi
   if (!paths.length || !("__TAURI_INTERNALS__" in window)) return [];
   return command<ImportSplitPreview[]>("plan_import_split", { paths });
 }
+/** Advisory logical Part boundaries inside a single listening PDF. */
+export async function planListeningParts(path: string): Promise<ImportSplitPreview | undefined> {
+  if (!/\.pdf$/i.test(path) || !("__TAURI_INTERNALS__" in window)) return undefined;
+  const previews = await command<ImportSplitPreview[]>("plan_import_split", { paths: [path], modality: "listening" });
+  return previews.find((preview) => preview.path === path);
+}
 /** 把页号压成「1–4、6」这种人话。 */
 export function formatPageRanges(pages: readonly number[]): string {
   const sorted = [...new Set(pages)].sort((a, b) => a - b);

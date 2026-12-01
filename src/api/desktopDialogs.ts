@@ -177,9 +177,15 @@ export async function choosePdfFolderSources(): Promise<PickedPath[]> {
   });
 }
 
-/** Listening audio files (MP3 first; M4A/WAV also probe-supported). Desktop only. */
+/** Desktop returns local paths; browser preview registers selected file names. */
 export async function chooseAudioFiles(): Promise<string[]> {
-  if (!isTauriRuntime()) return [];
+  if (!isTauriRuntime()) return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file"; input.multiple = true; input.accept = ".mp3,.m4a,.wav";
+    input.addEventListener("change", () => { const names = Array.from(input.files ?? []).map((file) => file.name); input.remove(); resolve(names); }, { once: true });
+    input.addEventListener("cancel", () => { input.remove(); resolve([]); }, { once: true });
+    input.hidden = true; document.body.appendChild(input); input.click();
+  });
   const automated = await command<AutomationAudioSelection>("automation_audio_selection_from_env");
   if (automated.files?.length) return automated.files;
   const { open } = await import("@tauri-apps/plugin-dialog");

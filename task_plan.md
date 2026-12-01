@@ -1,3 +1,24 @@
+# Active: 2026-12-01 题库与写作导入职责分离
+
+- [complete] 题库使用独立 WritingLibraryPanel：已保存记录、搜索/Task 筛选、只读预览。
+- [complete] 新增已有写作题独立编辑路由；新建/上传/录入留在导入页，导出留在题库。
+- [complete] 833 项前端测试、路由与生产构建通过；内置浏览器确认写作题库独立目录与空态，没有录入/上传表单，保持仅前端服务运行。
+
+# Active: 2026-12-01 导入入口简化与粗切 token 减量
+
+- [complete] 阅读/听力/写作优先，整卷文件夹末位，默认阅读。
+- [complete] 科目 AI 辅助默认关闭；开启后仅处理本地疑难页，限定页数/文字摘录/输出长度，并缓存有效结果。
+- [complete] 网关请求范围/1500 输出上限/分类缓存/本地明确不调 AI 回归通过；浏览器入口顺序与默认关闭辅助已验证。真实 token 节省幅度未测量。
+
+# Active: 2026-12-01 混合 PDF 粗切与 AI 路由
+
+- [complete] 整卷/文件夹入口与阅读、听力、写作粗切计划。
+- [complete] 复用 LLM 网关做扫描件分类及写作题干提取，听力沿用单题 P1–P4 直出。
+- [complete] 持久化源文档、页码映射、分类结果和各科导入结果；失败保留可人工处理草稿。
+- [complete] 浏览器预览与跳过、真实 PDF 命令层分流和模拟模型链路通过；真实云端/Tauri 整链未运行，验证边界已记录在 docs/qa/mixed-subject-import-2026-12-01.md。
+
+约束：保留现有手动方式；不因分类不确定/音频缺失阻断导入；用户仅启动前端服务。
+
 # Active follow-up: cloud review remains browsable (2026-10-14)
 
 - [complete] Replaced whole-canvas inert with edit-only read-only controls.

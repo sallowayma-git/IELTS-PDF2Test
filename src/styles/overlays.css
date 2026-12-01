@@ -104,3 +104,10 @@
 .audio-probe-passed { color: var(--accent); }
 .audio-probe-blocked { color: var(--danger); }
 .audio-part-actions { display: flex; gap: 4px; }
+
+.audio-part-label select { width: auto; min-width: 88px; }
+@media (max-width: 720px) {
+  .audio-part-list li { grid-template-columns: auto minmax(0, 1fr); }
+  .audio-part-list .audio-probe { white-space: normal; }
+  .listening-audio-dialog .drawer-foot { flex-wrap: wrap; }
+}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/AppShell";
 import { ImportPage } from "../features/import/ImportPage";
 import { useImportBadge } from "../features/import/useImportBadge";
+import { WritingPanel } from "../features/library/WritingPanel";
 import { LibraryPage } from "../features/library/LibraryPage";
 import { ExamWorkspacePage } from "../features/editor/ExamWorkspacePage";
 import { SettingsPage } from "../features/settings/SettingsPage";
@@ -35,11 +36,12 @@ export function App() {
 
   return (
     <AppShell route={route} importBadge={importBadge}>
-      {route.name === "import" ? <ImportPage /> : null}
+      {route.name === "import" ? <ImportPage modality={route.modality} /> : null}
       {route.name === "library" ? <LibraryPage intent={route.intent} pickItemId={route.pickItemId} modality={route.modality} part={route.part} /> : null}
       {route.name === "workspace" && route.itemId ? (
         <ExamWorkspacePage key={route.itemId} itemId={route.itemId} intent={route.intent} />
       ) : null}
+      {route.name === "writing-workspace" && route.itemId ? <WritingPanel key={route.itemId} mode="editor" initialJobId={route.itemId} refresh={() => undefined} /> : null}
       {route.name === "data" ? <DataPage view={route.data ?? { kind: "batches" }} /> : null}
       {route.name === "settings" ? <SettingsPage /> : null}
     </AppShell>

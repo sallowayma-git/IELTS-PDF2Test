@@ -184,7 +184,7 @@ pub(crate) fn migrate_existing_items(root: &Path) -> CommandResult<MigrationRepo
     for entry in entries.flatten() {
         let job_path = entry.path();
         let job_id = entry.file_name().to_string_lossy().to_string();
-        if job_id.starts_with('.') || !job_path.is_dir() {
+        if job_id.starts_with('.') || !job_path.is_dir() || job_path.join("mixed-import-internal.json").exists() {
             continue;
         }
         // Writing 与未来 modality 各有独立目录；本迁移只处理 reading 的 jobs/。
@@ -370,6 +370,7 @@ fn save_refreshed_quality(
 /// 返回是否**本次填充**了权威稿。已有稿的条目只走存量兼容修复，返回值是该修复是否
 /// 生效；没有稿的条目委托给首次初始化 [`ensure_initial_canonical`]。
 pub(crate) fn migrate_single_item(root: &Path, job_id: &str) -> CommandResult<bool> {
+    if crate::util::job_dir(root, job_id).join("mixed-import-internal.json").exists() { return Ok(false); }
     let conn = super::repository::open_library_connection(root)?;
     if let Some(existing) = get_item(&conn, job_id)? {
         if existing.has_canonical_ds {

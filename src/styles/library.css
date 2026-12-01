@@ -357,3 +357,33 @@
   line-height: 20px;
   text-align: center;
 }
+
+.import-sections { margin-bottom: 24px; }
+.writing-prompt-image { display: block; max-width: 100%; max-height: 440px; object-fit: contain; margin: 16px auto; }
+
+.mixed-import-panel { padding: 24px; }
+.mixed-import-flow { display: flex; flex-wrap: wrap; gap: 12px 32px; color: var(--muted); margin: 20px 0; padding-left: 20px; }
+.mixed-import-option { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; }
+.mixed-import-option input { width: auto; }
+.mixed-plan { margin: 24px 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.mixed-section-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .6fr); gap: 16px; margin: 12px 0; }
+.mixed-section-row label { display: grid; gap: 6px; }
+.mixed-import-result { margin-top: 20px; }
+@media (max-width: 720px) { .mixed-section-row { grid-template-columns: minmax(0, 1fr); } }
+
+.writing-catalog-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, .7fr); gap: 28px; }
+.writing-catalog-table { overflow-x: auto; }
+.writing-catalog-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.writing-catalog-table th, .writing-catalog-table td { padding: 14px 10px; border-bottom: 1px solid var(--line); }
+.writing-catalog-table th, .writing-catalog-table small { color: var(--muted); font-size: 12px; }
+.writing-catalog-table small { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.writing-catalog-table .is-selected { background: rgba(31, 138, 112, .06); }
+.writing-catalog-preview { border-left: 1px solid var(--line); padding-left: 24px; min-width: 0; }
+.writing-catalog-preview h3 { margin-top: 0; }
+.writing-catalog-prompt { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.writing-editor-workspace { max-width: 1060px; margin: 0 auto; padding: 28px; }
+.writing-editor-workspace .two-column { display: block; }
+.writing-panel.writing-editor-workspace .writing-editor-pane { padding: 0; border: 0; }
+@media (max-width: 1000px) { .writing-catalog-layout { grid-template-columns: minmax(0, 1fr); } .writing-catalog-preview { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--line); } }
+
+.writing-catalog-layout.is-empty { grid-template-columns: minmax(0, 1fr); }

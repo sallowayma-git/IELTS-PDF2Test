@@ -11,6 +11,8 @@ export interface WritingJob {
   taskType: WritingTaskType;
   examId: string;
   promptText: string;
+  /** Embedded PNG/JPEG/WebP data URL, persisted with this writing task. */
+  promptImage?: string;
   suggestedWordCount: number;
   status: WritingJobStatus;
   createdAt: string;
@@ -21,6 +23,7 @@ export interface CreateWritingJobInput {
   title?: string;
   taskType?: WritingTaskType;
   promptText?: string;
+  promptImage?: string;
   suggestedWordCount?: number;
 }
 
@@ -30,6 +33,7 @@ export interface WritingJobPatch {
   taskType?: WritingTaskType;
   examId?: string;
   promptText?: string;
+  promptImage?: string;
   suggestedWordCount?: number;
   status?: WritingJobStatus;
 }
@@ -48,6 +52,8 @@ export interface WritingExamSourceV1 {
   examId: string;
   taskType: WritingTaskType;
   promptText: string;
+  /** Embedded PNG/JPEG/WebP data URL, persisted with this writing task. */
+  promptImage?: string;
   suggestedWordCount: number;
   meta: { title: string; taskType: WritingTaskType };
 }

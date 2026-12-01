@@ -9,6 +9,8 @@ import {
   listeningDecision,
   moveEntry,
   naturalCompare,
+  detectAudioPart,
+  setEntryPart,
   probeSummaryFrom,
   readingDecision,
   removeEntry,
@@ -61,11 +63,11 @@ describe("part assignment", () => {
     expect(moveEntry(four, 3, 1)).toEqual(four);
   });
 
-  it("removing an entry renumbers the following parts", () => {
+  it("removing an entry preserves the remaining Part identities", () => {
     expect(assignParts(removeEntry(four, 1)).map((assignment) => [assignment.partOrdinal, assignment.name])).toEqual([
       [1, "1.mp3"],
-      [2, "3.mp3"],
-      [3, "4.mp3"]
+      [3, "3.mp3"],
+      [4, "4.mp3"]
     ]);
   });
 
@@ -172,7 +174,7 @@ describe("listening audio bind failures are reported", () => {
     expect(rejected).toEqual([
       {
         name: "2.mp3",
-        reason: "音频未能添加到「雅思听力卷」，可在工作区「添加音频」补充。LISTENING_AUDIO_MEDIA_NOT_MIRRORED:part-2 镜像没落盘，界面不能显示成功"
+        reason: "音频未能添加到「雅思听力卷」的 Part 2，可在工作区「添加音频」补充。LISTENING_AUDIO_MEDIA_NOT_MIRRORED:part-2 镜像没落盘，界面不能显示成功"
       }
     ]);
   });
@@ -185,5 +187,42 @@ describe("listening audio bind failures are reported", () => {
     for (const entry of rejected) {
       expect(entry.reason).toContain("音频未能添加到「雅思听力卷」");
     }
+  });
+});
+
+
+describe("filename Part recognition and advisory fallback", () => {
+  it.each([
+    ["Cambridge19 Test2 Part_04.mp3", 4], ["Book_18_Test_3_Section 2.wav", 2],
+    ["C18T3_S1.m4a", 1], ["第三区部分.mp3", undefined], ["第三部分.wav", 3],
+    ["P03.mp3", 3], ["04.mp3", 4], ["Test4 Track2.mp3", undefined],
+    ["Part1-Part2.mp3", undefined], ["Part12.mp3", undefined],
+  ])("recognizes only a clear Part marker in %s", (name, expected) => {
+    expect(detectAudioPart(name)).toBe(expected);
+  });
+  it("uses actual Parts 2–4 when the PDF has three Parts", () => {
+    const entries = addAudioEntries([], ["/x/Z-Part4.mp3", "/x/A-Part3.mp3", "/x/B-Part2.mp3"]).entries;
+    expect(assignParts(entries).map((a) => a.partOrdinal)).toEqual([2, 3, 4]);
+    expect(entries.map((e) => e.name)).toEqual(["B-Part2.mp3", "A-Part3.mp3", "Z-Part4.mp3"]);
+  });
+  it("reserves named Parts before assigning unnamed files, and allows continuing", () => {
+    const entries = addAudioEntries([], ["/x/unknown.mp3", "/x/Part1.mp3", "/x/Part3.mp3"]).entries;
+    expect(assignParts(entries).map((a) => [a.partOrdinal, a.name])).toEqual([[1, "Part1.mp3"], [2, "unknown.mp3"], [3, "Part3.mp3"]]);
+    expect(assignmentNotices(entries).some((n) => n.kind === "order")).toBe(true);
+    expect(listeningDecision(entries).audio).toHaveLength(3);
+  });
+  it("swaps occupied Parts on manual selection and preserves other assignments", () => {
+    const entries = addAudioEntries([], ["/x/Part1.mp3", "/x/Part3.mp3", "/x/Part4.mp3"]).entries;
+    const manual = setEntryPart(entries, "/x/Part4.mp3", 1);
+    expect(assignParts(manual).map((a) => [a.partOrdinal, a.name])).toEqual([[1, "Part4.mp3"], [3, "Part3.mp3"], [4, "Part1.mp3"]]);
+    expect(addAudioEntries(manual, ["/x/Part2.mp3"]).entries.find((e) => e.name === "Part4.mp3")?.partOrdinal).toBe(1);
+  });
+  it("warns on duplicate names without losing or overwriting an audio", () => {
+    const entries = addAudioEntries([], ["/a/Part2.mp3", "/b/Part2.mp3"]).entries;
+    expect(new Set(assignParts(entries).map((a) => a.partOrdinal)).size).toBe(2);
+    expect(assignmentNotices(entries).some((n) => n.kind === "order")).toBe(true);
+  });
+  it("never truncates an uploaded batch silently", () => {
+    expect(addAudioEntries([], Array.from({ length: 10 }, (_, i) => `/x/audio-${i}.mp3`)).entries).toHaveLength(10);
   });
 });

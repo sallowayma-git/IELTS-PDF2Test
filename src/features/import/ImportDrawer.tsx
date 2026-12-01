@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getPipelineSettings, listLlmProfiles } from "../../api/tauriCommands";
 import { go } from "../../app/router";
 import { hasCloudConnection } from "../settings/settingsLogic";
@@ -29,6 +29,7 @@ export function ImportDrawer({
   rejected,
   onClose,
   onImport,
+  modality,
   mode = "drawer"
 }: {
   open: boolean;
@@ -40,10 +41,13 @@ export function ImportDrawer({
   onImport: (files: PickedPath[], decisions?: Record<string, ListeningImportDecision>) => void;
   /** `page`：作为导入一级页面的常驻面板（无遮罩、无关闭/取消，同一套选择与拆分逻辑）。 */
   mode?: "drawer" | "page";
+  modality?: "reading" | "listening";
 }) {
   const page = mode === "page";
   const [files, setFiles] = useState<PickedPath[]>([]);
   const [checking, setChecking] = useState(false);
+  const checkVersion = useRef(0);
+  useEffect(() => () => { checkVersion.current += 1; }, []);
   // 识别为听力的文件逐个确认；decisions 以源文件路径为键。
   const [queue, setQueue] = useState<ListeningCandidate<PickedPath>[]>([]);
   const [decisions, setDecisions] = useState<Record<string, ListeningImportDecision>>({});
@@ -123,7 +127,9 @@ export function ImportDrawer({
     ready: PickedPath[], candidates: ListeningCandidate<PickedPath>[],
     priorDecisions: Record<string, ListeningImportDecision>, paths: string[], retry = false
   ) => {
+    const version = ++checkVersion.current;
     setChecking(true);
+    setPendingCandidates(candidates);
     setPrepared(ready);
     setDecisions(priorDecisions);
     setSplitCheckPaths(paths);
@@ -134,8 +140,9 @@ export function ImportDrawer({
       previews = paths.map((path) => ({ path, pageCount: 0, segments: [], answerPages: [],
         unassignedPages: [], defaultSplit: false, warnings: ["分篇检查未完成，无法确认这份 PDF 是否含有多篇文章。请重新检查；继续将整份作为一条导入。"] }));
     } finally {
-      setChecking(false);
+      if (checkVersion.current === version) setChecking(false);
     }
+    if (checkVersion.current !== version) return;
     const plans = previews.filter((plan) => plan.segments.length >= 2);
     const warnings = previews.filter((plan) => plan.segments.length < 2 && plan.warnings.length);
     if (plans.length || warnings.length) {
@@ -162,10 +169,18 @@ export function ImportDrawer({
       proceed(ready, pendingCandidates, decisions);
       return;
     }
+    const version = ++checkVersion.current;
     setChecking(true);
+    setPendingCandidates([]);
     setPrepared(files);
     setDecisions({});
-    const detections = await detectImportModality(files.map((file) => file.path)).catch(() => []);
+    if (modality === "listening") {
+      setChecking(false);
+      proceed(files, files.map((file) => ({ file, cues: [] })));
+      return;
+    }
+    const detections = modality === "reading" ? [] : await detectImportModality(files.map((file) => file.path)).catch(() => []);
+    if (checkVersion.current !== version) return;
     const candidates = listeningCandidates(files, Array.isArray(detections) ? detections : []);
     // 听力条目本身就是一整套 Part 1–4（音频按 Part 绑定），只拆阅读。
     const listeningPaths = new Set(candidates.map((candidate) => candidate.file.path));
@@ -199,6 +214,14 @@ export function ImportDrawer({
     }
   };
 
+  const skipChecks = () => {
+    checkVersion.current += 1;
+    setChecking(false);
+    setSplitPlans([]); setSplitWarnings([]); setSplitReviewed(false);
+    const ready = (prepared.length ? prepared : files).map(({ splitPassages: _split, ...file }) => file);
+    proceed(ready, pendingCandidates, decisions);
+  };
+
   const pending = queue[0];
 
   return (
@@ -212,7 +235,7 @@ export function ImportDrawer({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="drawer-head">
-          <h2>导入题目</h2>
+          <h2>{modality === "listening" ? "导入听力试卷" : modality === "reading" ? "导入阅读题目" : "导入题目"}</h2>
           {page ? null : <button className="ghost small" onClick={close} disabled={busy || checking} aria-label="关闭">×</button>}
         </header>
 
@@ -348,6 +371,10 @@ export function ImportDrawer({
         </div>
 
         <footer className="drawer-foot">
+          {page && busy ? <button className="ghost" data-testid="import-skip-wait" onClick={() => go(`/library?modality=${modality ?? "reading"}`)}>跳过等待，后台继续</button> : null}
+          {checking || splitReviewed ? <button className="ghost" data-testid="import-skip-checks" onClick={skipChecks}>
+            跳过检查，整份导入
+          </button> : null}
           {page ? null : <button className="ghost" onClick={close} disabled={busy || checking}>取消</button>}
           <button
             className="primary"
@@ -363,7 +390,9 @@ export function ImportDrawer({
         <ListeningAudioDialog
           key={pending.file.path}
           paperName={pending.file.name}
+          paperPath={pending.file.path}
           cues={pending.cues}
+          explicitListening={modality === "listening"}
           onDecide={decide}
           onCancel={() => {
             setQueue([]);

@@ -5,7 +5,7 @@
 // 保留一个发行周期，只写日志，不出现在导航里。
 import { parseDataView, type DataView } from "../features/data/dataRoute";
 
-export type RouteName = "import" | "library" | "workspace" | "settings" | "data" | "legacy";
+export type RouteName = "import" | "library" | "workspace" | "writing-workspace" | "settings" | "data" | "legacy";
 
 /** 兼容期内仍可通过 URL 到达、但不出现在导航中的旧页面（计划 §16.2 的兼容周期）。
  *  收敛期不能在替代能力落地前静默移除用户已有能力，因此这些页面保留在 `#/legacy/...`，
@@ -108,7 +108,8 @@ export function parseRoute(hash = window.location.hash): RouteState {
   const parts = value.split(/[/?]/).filter(Boolean);
   if (!parts.length) return { name: "library" };
   // 导入是一级入口（#/import）；旧的 ?import=1 意图也落到导入页。
-  if (parts[0] === "import" || intent === "import") return { name: "import" };
+  if (parts[0] === "import" || intent === "import") return modality ? { name: "import", modality } : { name: "import" };
+  if (parts[0] === "writing-items" && parts[1]) return { name: "writing-workspace", itemId: decodeURIComponent(parts[1]) };
   if (parts[0] === "items" && parts[1]) return { name: "workspace", itemId: parts[1], intent };
   if (parts[0] === "settings") return { name: "settings" };
   if (parts[0] === "data") return { name: "data", data: parseDataView(value) };
@@ -139,6 +140,10 @@ export function importPath(): string {
   return "/import";
 }
 
+export function writingWorkspacePath(itemId: string): string {
+  return `/writing-items/${encodeURIComponent(itemId)}`;
+}
+
 export function workspacePath(itemId: string, intent?: LibraryIntent): string {
   return intent ? `/items/${itemId}?${intent}=1` : `/items/${itemId}`;
 }
@@ -158,7 +163,7 @@ export function applyLegacyRedirect(hash = window.location.hash): boolean {
   const raw = hash.replace(/^#\/?/, "");
   const parts = routePathSegments(hash);
   // 新路由不重定向；#/legacy/writing 例外——它要被重定向到题库写作子标签。
-  if (parts[0] === "items" || parts[0] === "settings" || parts[0] === "import") return false;
+  if (parts[0] === "writing-items" || parts[0] === "items" || parts[0] === "settings" || parts[0] === "import") return false;
   if (parts[0] === "library" && !parts[1]) return false;
   const target = legacyRedirect(hash);
   if (!target) return false;

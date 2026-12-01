@@ -18,6 +18,9 @@ export interface AudioEntry {
   name: string;
   sizeBytes?: number;
   probe?: AudioProbeSummary;
+  partOrdinal?: number;
+  detectedPart?: number;
+  assignmentSource?: "filename" | "manual" | "fallback";
 }
 
 export interface AudioAssignment {
@@ -69,11 +72,22 @@ export function naturalCompare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-/**
- * Adds dropped/picked files. Non-audio paths are ignored (reported back), duplicates keep
- * their current position, and each new batch is appended in natural name order so that
- * dropping "Part 1..4" in one go lands on parts 1..4.
- */
+/** Only explicit Part/Section markers or a standalone number are trusted.
+ * Test numbers, book numbers and track numbers are not Part numbers. */
+export function detectAudioPart(name: string): number | undefined {
+  const stem = fileNameOf(name).replace(/\.[^.]+$/, "");
+  const matches = [...stem.matchAll(/(?:^|[^a-z0-9])(?:part|section|p|s)[\s_.-]*0*([1-8])(?=$|[^0-9])/gi)]
+    .map((match) => Number(match[1]));
+  for (const match of stem.matchAll(/第?([一二三四五六七八1-8])(?:部分|部份|节)/g)) {
+    matches.push(Number(match[1]) || "一二三四五六七八".indexOf(match[1]) + 1);
+  }
+  if (/^0*[1-8]$/.test(stem.trim())) matches.push(Number(stem.trim()));
+  const unique = [...new Set(matches)];
+  return unique.length === 1 ? unique[0] : undefined;
+}
+
+/** Keep existing assignments, reserve named Parts before assigning unnamed files,
+ * and never silently drop excess audio. Every suggestion remains editable. */
 export function addAudioEntries(
   current: readonly AudioEntry[],
   incoming: ReadonlyArray<string | AudioEntry>
@@ -83,26 +97,59 @@ export function addAudioEntries(
   const fresh: AudioEntry[] = [];
   for (const item of incoming) {
     const entry: AudioEntry = typeof item === "string" ? { path: item, name: fileNameOf(item) } : item;
-    if (!isAudioPath(entry.name || entry.path)) {
-      ignored.push(entry.name || entry.path);
-      continue;
-    }
+    if (!isAudioPath(entry.name || entry.path)) { ignored.push(entry.name || entry.path); continue; }
     if (known.has(entry.path)) continue;
     known.add(entry.path);
-    fresh.push(entry);
+    fresh.push({ ...entry, detectedPart: detectAudioPart(entry.name) });
   }
-  fresh.sort((left, right) => naturalCompare(left.name, right.name));
-  return { entries: [...current, ...fresh].slice(0, MAX_LISTENING_PARTS), ignored };
+  fresh.sort((left, right) => left.detectedPart && right.detectedPart
+    ? left.detectedPart - right.detectedPart || naturalCompare(left.name, right.name)
+    : naturalCompare(left.name, right.name));
+  const entries = current.map((entry, index) => ({ ...entry, partOrdinal: entry.partOrdinal ?? index + 1 }));
+  const used = new Set(entries.map((entry) => entry.partOrdinal));
+  // Named files take their actual Part even when earlier Parts are missing.
+  for (const entry of fresh) {
+    if (entry.detectedPart && !used.has(entry.detectedPart)) {
+      entry.partOrdinal = entry.detectedPart;
+      entry.assignmentSource = "filename";
+      used.add(entry.detectedPart);
+    }
+  }
+  for (const entry of fresh) {
+    if (!entry.partOrdinal) {
+      let ordinal = 1;
+      while (used.has(ordinal)) ordinal += 1;
+      entry.partOrdinal = ordinal;
+      entry.assignmentSource = "fallback";
+      used.add(ordinal);
+    }
+  }
+  return { entries: [...entries, ...fresh].sort((a, b) => a.partOrdinal! - b.partOrdinal!), ignored };
 }
 
+/** Reordering is an explicit override of the two files' Part assignments. */
 export function moveEntry(entries: readonly AudioEntry[], index: number, delta: -1 | 1): AudioEntry[] {
   const target = index + delta;
   if (index < 0 || index >= entries.length || target < 0 || target >= entries.length) return [...entries];
   const next = [...entries];
-  [next[index], next[target]] = [next[target], next[index]];
+  next[index] = { ...entries[target], partOrdinal: entries[index].partOrdinal ?? index + 1, assignmentSource: "manual" };
+  next[target] = { ...entries[index], partOrdinal: entries[target].partOrdinal ?? target + 1, assignmentSource: "manual" };
   return next;
 }
 
+/** Selecting an occupied Part swaps assignments instead of overwriting an audio. */
+export function setEntryPart(entries: readonly AudioEntry[], path: string, ordinal: number): AudioEntry[] {
+  const selected = entries.find((entry) => entry.path === path);
+  if (!selected) return [...entries];
+  const old = selected.partOrdinal ?? entries.indexOf(selected) + 1;
+  return entries.map((entry, index) => entry.path === path
+    ? { ...entry, partOrdinal: ordinal, assignmentSource: "manual" as const }
+    : (entry.partOrdinal ?? index + 1) === ordinal
+      ? { ...entry, partOrdinal: old, assignmentSource: "manual" as const } : entry)
+    .sort((a, b) => a.partOrdinal! - b.partOrdinal!);
+}
+
+/** Removing Part 2 must not relabel an explicitly identified Part 3 as Part 2. */
 export function removeEntry(entries: readonly AudioEntry[], index: number): AudioEntry[] {
   return entries.filter((_, position) => position !== index);
 }
@@ -111,27 +158,33 @@ export function withProbe(entries: readonly AudioEntry[], path: string, probe: A
   return entries.map((entry) => (entry.path === path ? { ...entry, probe } : entry));
 }
 
-/** Position in the list is the part: entry 0 plays for Part 1. */
+/** Part identity is explicit; list position is only a legacy fallback. */
 export function assignParts(entries: readonly AudioEntry[]): AudioAssignment[] {
-  return entries.map((entry, index) => ({ partOrdinal: index + 1, path: entry.path, name: entry.name }));
+  return entries.map((entry, index) => ({ partOrdinal: entry.partOrdinal ?? index + 1, path: entry.path, name: entry.name }));
 }
 
 export interface AssignmentNotice {
-  kind: "count" | "blocked";
+  kind: "count" | "blocked" | "order";
   message: string;
 }
 
 /** Advisory only: nothing here blocks the import; blocked audio is stored and shown later. */
-export function assignmentNotices(entries: readonly AudioEntry[]): AssignmentNotice[] {
+export function assignmentNotices(entries: readonly AudioEntry[], expectedParts?: readonly number[]): AssignmentNotice[] {
   const notices: AssignmentNotice[] = [];
-  if (entries.length && entries.length !== EXPECTED_LISTENING_PARTS) {
+  const expectedCount = expectedParts?.length || EXPECTED_LISTENING_PARTS;
+  if (entries.length && entries.length !== expectedCount) {
     notices.push({
       kind: "count",
-      message: `当前 ${entries.length} 个音频，雅思听力通常为 ${EXPECTED_LISTENING_PARTS} 个 Part。`
+      message: expectedParts?.length
+        ? `当前 ${entries.length} 个音频，PDF 中识别到 ${expectedCount} 个 Part，可核对后继续或跳过。`
+        : `当前 ${entries.length} 个音频，雅思听力通常为 ${EXPECTED_LISTENING_PARTS} 个 Part，可继续或跳过。`
     });
   }
+  if (entries.some((entry) => entry.assignmentSource === "fallback")) {
+    notices.push({ kind: "order", message: "部分音频文件名无法确定 Part，或多个文件标记了同一 Part。已给出临时顺序，请上下调整或选择对应 Part；也可跳过，按当前对应关系继续。" });
+  }
   const blocked = entries
-    .map((entry, index) => ({ entry, part: index + 1 }))
+    .map((entry, index) => ({ entry, part: entry.partOrdinal ?? index + 1 }))
     .filter(({ entry }) => entry.probe?.status === "blocked");
   if (blocked.length) {
     notices.push({
@@ -169,7 +222,7 @@ export async function bindListeningAssignments(
     } catch (cause) {
       rejected.push({
         name: assignment.name,
-        reason: `音频未能添加到「${itemTitle}」，可在工作区「添加音频」补充。${toUserFacingError(cause, "").userMessage}`
+        reason: `音频未能添加到「${itemTitle}」的 Part ${assignment.partOrdinal}，可在工作区「添加音频」补充。${toUserFacingError(cause, "").userMessage}`
       });
     }
   }

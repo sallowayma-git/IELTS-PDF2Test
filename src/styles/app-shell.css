@@ -1,9 +1,10 @@
-/* 极简外壳（计划 §16.3 / §10.4）：两个一级入口，没有流水线 stepper 和 job 技术条。 */
+/* 极简外壳（计划 §16.3 / §10.4）：四个一级入口，没有流水线 stepper 和 job 技术条。 */
 
 .shell {
   display: grid;
   /* 侧栏用 clamp 而不是固定 224px，缩放和窄窗下自己收窄，不逼主区溢出。 */
-  grid-template-columns: clamp(72px, 14vw, 208px) minmax(0, 1fr);
+  grid-template-columns: clamp(184px, 18vw, 224px) minmax(0, 1fr);
+  transition: grid-template-columns 180ms ease;
   min-height: 100vh;
   min-width: 0;
 }
@@ -29,7 +30,9 @@
 
 .brand {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
   gap: 10px;
   min-width: 0;
   padding: 0;
@@ -38,6 +41,18 @@
   color: var(--ink);
   text-align: left;
 }
+
+.brand-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-toggle-hint { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; padding-left: 46px; }
+.brand:hover .brand-toggle-hint { color: var(--accent); }
+.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; border-radius: 4px; }
+.shell.sidebar-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+.shell.sidebar-collapsed .sidebar { padding: 24px 10px; }
+.sidebar-collapsed .brand-identity, .sidebar-collapsed .brand-toggle-hint { justify-content: center; }
+.sidebar-collapsed .brand-toggle-hint { padding-left: 0; gap: 3px; }
+.sidebar-collapsed .brand-copy, .sidebar-collapsed .nav-label { display: none; }
+.sidebar-collapsed .primary-nav button { justify-content: center; padding: 12px; gap: 0; position: relative; }
+.sidebar-collapsed .nav-badge { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; line-height: 16px; padding: 0 3px; font-size: 10px; }
 
 .brand-mark { width: 36px; height: 36px; flex: 0 0 auto; object-fit: contain; }
 .brand-copy { min-width: 0; }
@@ -128,3 +143,15 @@
   background: rgba(199, 120, 56, 0.08);
   color: var(--ink);
 }
+
+@media (max-width: 900px) {
+  .shell.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .shell.sidebar-collapsed .sidebar { padding: 12px 16px; }
+  .sidebar-header { flex-shrink: 0; }
+}
+@media (max-width: 600px) {
+  .brand-toggle-hint { justify-content: center; padding-left: 0; }
+  .primary-nav button { flex-direction: column; justify-content: center; gap: 3px; position: relative; }
+  .primary-nav .nav-badge { position: absolute; top: 0; right: 0; min-width: 16px; height: 16px; line-height: 16px; padding: 0 3px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .shell { transition: none; } }

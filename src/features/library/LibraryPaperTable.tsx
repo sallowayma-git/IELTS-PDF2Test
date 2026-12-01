@@ -249,7 +249,7 @@ export function LibraryPaperTable({
               </tbody>
             </table>
           ) : (
-            <p className="empty">{modality ? "没有符合当前条件的题目。可调整筛选条件，或从「导入」添加题目。" : "暂无题目"}</p>
+            <p className="empty">{modality ? "暂无符合当前筛选条件的已保存题目。" : "暂无题目"}</p>
           )}
         </section>
       ))}

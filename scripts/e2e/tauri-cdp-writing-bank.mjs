@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // C3 写作题库真实应用 e2e：#/legacy/writing 重定向到题库写作子标签 → 新建 Task 1 + Task 2、
-// 填题目、标记可导出 → 导出 →
-// 检查产物文件存在且含刚录入的题目文本 → 删除一题后列表同步。
+// 导入页填题目、标记可导出 → 题库只读目录导出 →
+// 检查产物文件存在且含刚录入的题目文本 → 独立编辑页删除一题后返回目录。
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -35,7 +35,7 @@ async function setControlled(session, selector, value) {
 }
 
 async function writingJobCount(session) {
-  return await session.evaluate(`document.querySelectorAll('[data-testid="writing-job-table"] .job-row').length`);
+  return await session.evaluate(`document.querySelectorAll('[data-testid="writing-library-table"] tbody tr').length`);
 }
 
 async function createAndReadyTask(session, taskType, promptText) {
@@ -72,13 +72,18 @@ async function main() {
     await session.evaluate(`(() => { window.confirm = () => true; return true; })()`);
 
     await session.evaluate(`(() => { window.location.hash = "#/legacy/writing"; return true; })()`);
-    await session.waitFor(`!!document.querySelector('[data-testid="library-writing-panel"]')`, { timeoutMs: 20000, label: "writing-panel" });
+    await session.waitFor(`!!document.querySelector('[data-testid="writing-library-panel"]')`, { timeoutMs: 20000, label: "writing-panel" });
     const hash = await session.evaluate(`window.location.hash`);
     recordAssertion(report, "C3-1 legacy-writing-redirects-to-subtab", String(hash).includes("modality=writing"),
       `#/legacy/writing 落到 ${JSON.stringify(hash)}，写作面板已渲染`);
 
+    recordAssertion(report, "C3-catalog-has-no-import-form", await session.evaluate(`!document.querySelector('.writing-create-form')`), "写作题库没有新建/导入表单");
+    await session.evaluate(`window.location.hash = '#/import?modality=writing'`);
+    await session.waitFor(`!!document.querySelector('.writing-create-form')`, { timeoutMs: 8000, label: "writing-import" });
     await createAndReadyTask(session, "task1", T1);
     await createAndReadyTask(session, "task2", T2);
+    await session.evaluate(`window.location.hash = '#/library?modality=writing'`);
+    await session.waitFor(`document.querySelectorAll('[data-testid="writing-library-table"] tbody tr').length === 2`, { timeoutMs: 8000, label: "saved-writing-catalog" });
     const count = await writingJobCount(session);
     recordAssertion(report, "C3-2 create-two-tasks", count === 2, `写作任务数=${count}（期望 2）`);
 
@@ -100,10 +105,11 @@ async function main() {
       artifactsFound.length > 0 && combined.includes(T1) && combined.includes(T2),
       `产物文件=${JSON.stringify(artifactsFound)}；含 T1=${combined.includes(T1)}、含 T2=${combined.includes(T2)}`);
 
-    await session.clickSelector('[data-testid="writing-job-table"] .job-row');
+    await session.clickSelector('[data-testid="writing-library-table"] tbody tr td:last-child button');
     await sleep(400);
     await session.clickByText('删除');
     await sleep(800);
+    await session.waitFor(`!!document.querySelector('[data-testid="writing-library-table"]')`, { timeoutMs: 8000, label: "back-to-catalog" });
     const after = await writingJobCount(session);
     recordAssertion(report, "C3-4 delete-updates-list", after === 1, `删除后写作任务数=${after}（期望 1）`);
 

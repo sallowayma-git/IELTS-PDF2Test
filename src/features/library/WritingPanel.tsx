@@ -1,19 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  chooseExportDirectory
-} from "../../api/desktopDialogs";
+import { go } from "../../app/router";
+import { WritingImportSource } from "./WritingImportSource";
+import { WritingImageInput } from "./WritingImageInput";
+import { useEffect, useRef, useState } from "react";
 import {
   createWritingJob,
   deleteWritingJob,
-  exportWritingLibrary,
   listWritingJobs,
   updateWritingJob
 } from "../../api/tauriCommands";
 import { toUserFacingError } from "../../utils/userFacingError";
 import type { WritingJob, WritingJobStatus, WritingTaskType } from "../../types";
 
-// 题库「写作」子标签的创作面板：新建/编辑/删除写作题，并就地导出 NAS 写作题库
-// （选一道 Task 1 + 一道 Task 2 → 选目录 → export_writing_library）。
+// 写作录入/编辑面板。题库有独立的只读目录组件，不在题库页挂载此表单。
 
 const TASK_DEFAULTS: Record<WritingTaskType, { suggested: number; label: string }> = {
   task1: { suggested: 150, label: "图表描述题 (Task 1)" },
@@ -23,17 +21,20 @@ const WRITING_STATUS_LABEL: Record<WritingJobStatus, string> = {
   Draft: "草稿", ExportReady: "可导出", Exported: "已导出"
 };
 
-export function WritingPanel({ refresh }: { refresh: () => void }) {
+export function WritingPanel({ refresh, mode = "import", initialJobId }: { refresh: () => void; mode?: "editor" | "import"; initialJobId?: string }) {
   const [jobs, setJobs] = useState<WritingJob[]>([]);
-  const [selectedJobId, setSelectedJobId] = useState<string | undefined>();
+  const [selectedJobId, setSelectedJobId] = useState<string | undefined>(initialJobId);
   const [editing, setEditing] = useState<WritingJob | undefined>();
   const [busy, setBusy] = useState(false);
+  const [imageLoading, setImageLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [notice, setNotice] = useState<string | undefined>();
   const [creatingTaskType, setCreatingTaskType] = useState<WritingTaskType>("task1");
   const [newTitle, setNewTitle] = useState("");
+  const editingRef = useRef(editing); editingRef.current = editing;
+  const jobsRef = useRef(jobs); jobsRef.current = jobs;
+  const selectedRef = useRef(selectedJobId); selectedRef.current = selectedJobId;
 
-  const ready = useMemo(() => jobs.filter((j) => j.status === "ExportReady" || j.status === "Exported"), [jobs]);
 
   function showError(error: unknown, fallback?: string) {
     const facing = toUserFacingError(error, fallback);
@@ -41,12 +42,12 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
     setError(facing.userMessage);
   }
 
-  async function reload() {
+  async function reload(selected = selectedJobId) {
     try {
       const list = await listWritingJobs();
       setJobs(list);
-      if (!selectedJobId && list.length) setSelectedJobId(list[0].jobId);
-      const current = list.find((j) => j.jobId === selectedJobId);
+      if (!selected && list.length) setSelectedJobId(list[0].jobId);
+      const current = list.find((j) => j.jobId === selected);
       if (current) setEditing({ ...current });
     } catch (e) {
       showError(e, "写作任务列表加载失败，请稍后重试。");
@@ -56,6 +57,22 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let active = true;
+    let stop: (() => void) | undefined;
+    import("@tauri-apps/api/event").then(({ listen }) => listen("mixed-import://completed", () => {
+      if (!active) return;
+      const current = editingRef.current;
+      const saved = jobsRef.current.find((job) => job.jobId === current?.jobId);
+      if (current && JSON.stringify(current) !== JSON.stringify(saved)) {
+        setNotice("新的导入已完成，保存当前题目后列表将更新。");
+      } else { void reload(selectedRef.current); }
+    }))
+      .then((unlisten) => { if (active) stop = unlisten; else unlisten(); }).catch(() => undefined);
+    return () => { active = false; stop?.(); };
   }, []);
 
   useEffect(() => {
@@ -93,6 +110,7 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
         taskType: editing.taskType,
         examId: editing.examId,
         promptText: editing.promptText,
+        promptImage: editing.promptImage ?? "",
         suggestedWordCount: editing.suggestedWordCount,
         status: editing.status
       });
@@ -114,7 +132,11 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      const updated = await updateWritingJob(editing.jobId, { status: "ExportReady" as WritingJobStatus });
+      const updated = await updateWritingJob(editing.jobId, {
+        title: editing.title, taskType: editing.taskType, examId: editing.examId,
+        promptText: editing.promptText, promptImage: editing.promptImage ?? "",
+        suggestedWordCount: editing.suggestedWordCount, status: "ExportReady" as WritingJobStatus
+      });
       setEditing({ ...updated });
       await reload();
       refresh();
@@ -136,6 +158,7 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
       setEditing(undefined);
       await reload();
       refresh();
+      if (mode === "editor") go("/library?modality=writing");
     } catch (e) {
       showError(e, "删除写作任务失败，请稍后重试。");
     } finally {
@@ -143,49 +166,20 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
     }
   }
 
-  // 就地导出：需各一道「可导出」的 Task 1 与 Task 2；选目录后调 export_writing_library。
-  async function handleExport() {
-    const task1 = ready.find((j) => j.taskType === "task1");
-    const task2 = ready.find((j) => j.taskType === "task2");
-    if (!task1 || !task2) {
-      setError("导出写作题库需要各一道「可导出」的 Task 1 与 Task 2（先在编辑区「标记可导出」）。");
-      return;
-    }
-    const dir = await chooseExportDirectory();
-    if (!dir) return;
-    setBusy(true);
-    setError(undefined);
-    setNotice(undefined);
-    try {
-      await exportWritingLibrary({ jobIds: [task1.jobId, task2.jobId], exportDir: dir });
-      await reload();
-      refresh();
-      setNotice(`已导出写作题库到 ${dir}`);
-    } catch (e) {
-      showError(e, "导出写作题库失败，请稍后重试。");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <section className="writing-panel" data-testid="library-writing-panel">
+    <section className={`writing-panel${mode === "editor" ? " writing-editor-workspace" : ""}`} data-testid="writing-authoring-panel">
       <div className="library-writing-header">
         <div>
-          <h2>写作题库</h2>
-          <p className="library-background-note">管理 Task 1 与 Task 2 题目，各建一道可导出的题目后，导出到 NAS 目录。</p>
+          <h2>{mode === "import" ? "导入写作题目" : "编辑写作题目"}</h2>
+          <p className="library-background-note">录入 Task 1 / Task 2 题干；Task 1 可上传、拖入或粘贴图表，保存后可在写作题库继续编辑。</p>
         </div>
-        <div className="hero-actions">
-          <button className="primary" disabled={busy} onClick={handleExport} data-testid="writing-export">
-            {busy ? "处理中…" : "导出写作题库"}
-          </button>
-        </div>
+        {mode === "editor" ? <button className="ghost" disabled={busy || imageLoading} onClick={() => go("/library?modality=writing")}>返回写作题库</button> : null}
       </div>
 
       {notice ? <p className="library-notice" role="status" data-testid="writing-notice">{notice}<button className="ghost small" onClick={() => setNotice(undefined)} aria-label="关闭提示">×</button></p> : null}
 
       <div className="two-column">
-        <section>
+        {mode === "import" ? <section>
           <div className="section-heading">
             <h3>新建题目</h3>
           </div>
@@ -201,7 +195,7 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
               <span>标题（可选）</span>
               <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder={`写作题 ${creatingTaskType}`} />
             </label>
-            <button className="primary" disabled={busy} onClick={handleCreate}>{busy ? "创建中…" : "新建写作任务"}</button>
+            <button className="primary" disabled={busy || imageLoading} onClick={handleCreate}>{busy ? "创建中…" : "新建写作任务"}</button>
           </div>
 
           <div className="section-heading" style={{ marginTop: 24 }}>
@@ -225,7 +219,7 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
             ))}
             {!jobs.length ? <p className="empty">暂无写作任务。在上方创建一个。</p> : null}
           </div>
-        </section>
+        </section> : null}
 
         <aside className="inspector writing-editor-pane">
           {editing ? (
@@ -234,6 +228,7 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
                 <h3>编辑题目</h3>
                 <p className="library-background-note">{editing.title}</p>
               </div>
+              <WritingImportSource jobId={editing.jobId} />
               <div className="writing-edit-form">
                 <label>
                   <span>标题</span>
@@ -272,10 +267,19 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
                     rows={14}
                   />
                 </label>
+                {editing.taskType === "task1" ? (
+                  <WritingImageInput
+                    key={editing.jobId}
+                    value={editing.promptImage}
+                    disabled={busy}
+                    onLoadingChange={setImageLoading}
+                    onChange={(promptImage) => setEditing((current) => current ? { ...current, promptImage } : current)}
+                  />
+                ) : null}
                 <div className="writing-edit-actions">
-                  <button className="primary" disabled={busy} onClick={handleSave}>保存</button>
-                  <button className="ghost" disabled={busy || editing.status !== "Draft"} onClick={handleMarkReady}>标记可导出</button>
-                  <button className="ghost" disabled={busy} onClick={handleDelete}>删除</button>
+                  <button className="primary" disabled={busy || imageLoading} onClick={handleSave}>保存</button>
+                  <button className="ghost" disabled={busy || imageLoading || editing.status !== "Draft"} onClick={handleMarkReady}>标记可导出</button>
+                  <button className="ghost" disabled={busy || imageLoading} onClick={handleDelete}>删除</button>
                 </div>
                 <p className="writing-status-hint">
                   当前状态：<span className={`status-pill status-${editing.status.toLowerCase()}`}>{WRITING_STATUS_LABEL[editing.status]}</span>
@@ -284,7 +288,7 @@ export function WritingPanel({ refresh }: { refresh: () => void }) {
               </div>
             </>
           ) : (
-            <p className="empty">从左侧选择一个写作任务进行编辑，或新建一个。</p>
+            <p className="empty">{mode === "editor" ? "该写作题目不存在或尚未读取。" : "选择一个草稿继续录入，或新建写作题目。"}</p>
           )}
           {error ? <p className="error-text" style={{ marginTop: 12 }}>{error}</p> : null}
         </aside>

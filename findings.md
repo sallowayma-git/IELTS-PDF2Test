@@ -4209,3 +4209,22 @@ Current scheduler adopts whole candidate using final hard failures; matched grou
 - Listening audio controls remain usable for playback; upload/replacement is disabled, with an additional guard after the file chooser returns. Inspector remains visible/closable and its form controls are disabled. View/locate issue actions remain enabled; title editing, confirmations, choosing alternatives, save and publish remain disabled.
 - Browser test uses real App/ExamWorkspacePage/ExamCanvas with a controlled IPC adapter (tmp/cloud-readonly-workspace.html). While cloud status is running, left pane scrollTop advanced to 8036, right pane to 9352; clicking question 15 selected it; source drawer opened; clicking text produced no editor or save calls. Simulated completion removed the banner and enabled the original editor. Screenshot artifacts/cloud-readonly/scrolling-during-review.png. This is not live cloud/native Rust IPC evidence.
 - Full frontend 557 passed / 55 files, TypeScript and Vite build passed. Embedded Tauri debug executable rebuilt successfully (12.81 s). Native UI end to end remains unavailable due to the previously observed Sky startup failure.
+
+## 2026-12-01 混合 PDF 导入
+- 阅读直出已支持多 passage manifest 与独立题稿；听力有专用 system/example，必须单题聚合 P1–P4。
+- 当前 import_files 只接受 reading/listening，写作独立 writing_store 手动录入。
+- 统一 llm_gateway generate_exam_direct 已提供页文字/图像、配置、用量预算和审计记录，可复用为粗切 manifest 与写作任务提取模式。
+- 先保留来源 PDF，再按科目页范围生成来源片段，阅读/听力复用持久化队列；写作生成可继续编辑的草稿并保存来源证据。
+
+### 实施决策
+- 新增 plan_mixed_import / commit_mixed_import 两步：原文件先存档，粗切结果允许改科目/页码；缺漏页恢复为 unknown，共享页保留在两边。
+- LLM 仍调用 generate_exam_direct，使用 modality_manifest / writing_tasks 两个证据模式；复用模型配置、页文字/页图、预算和留存用量。
+- 阅读与听力子 PDF 进入现有 durable queue（direct）；听力一个科目片段只建立一条，P1–P4 由专用 AI system 形成 parts。
+- 写作先本地识别 Task 标题，可选 AI 提取；保存为 writing_store 草稿，保留 source.pdf 与原始页码、AI 提示。
+- 浏览器仅前端预览，没有伪造 PDF 分类或后端任务；真实执行依赖 Tauri 命令。用户要求不启动额外后端服务。
+
+### 最终验证与边界
+- 浏览器真实前端已验证整卷默认入口、批量选择、改科目和跳过；明确标注前端预览不执行 native PDF/真实 AI。
+- 内部来源 job 在首次 save 前标记，并从 job_store 双写/列表及新旧题库迁移隔离，避免来源记录成为假题目。
+- 新后台完成事件不会刷新覆盖手动写作未保存草稿（2 项组件回归通过）。
+- 未启动 Tauri 应用或额外后端服务；真实模型、扫描件准确率、桌面至学生端整链仍未验收。详见 docs/qa/mixed-subject-import-2026-12-01.md。

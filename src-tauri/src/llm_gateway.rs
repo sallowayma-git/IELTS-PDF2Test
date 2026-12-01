@@ -1906,7 +1906,9 @@ fn append_pdf_images_to_content(
             if inline_bytes > MAX_LLM_INLINE_BYTES {
                 return Err("vision_inline_payload_too_large".to_string());
             }
-            content.push(json!({"type": "image_url", "image_url": {"url": image_data_url}}));
+            let mut image_url=json!({"url":image_data_url});
+            if input["outputMode"]=="modality_manifest" {image_url["detail"]=json!("low");}
+            content.push(json!({"type": "image_url", "image_url": image_url}));
             image_count += 1;
         }
     }
@@ -2640,7 +2642,7 @@ fn run_openai_compatible_generate_exam_direct_llm(
         return Err("exam_direct_no_evidence".to_string());
     }
     let mut messages = vec![
-        json!({"role":"system", "content":if input["modality"] == "listening" {crate::cloud_direct::listening_system_prompt()} else {crate::cloud_direct::direct_system_prompt()}}),
+        json!({"role":"system", "content":crate::cloud_direct::import_mode_system(input["outputMode"].as_str().unwrap_or("")).unwrap_or_else(|| if input["modality"] == "listening" {crate::cloud_direct::listening_system_prompt()} else {crate::cloud_direct::direct_system_prompt()})}),
         json!({"role":"user", "content":content}),
     ];
     // Repair continues the same conversation: the evidence prefix above stays
@@ -2661,12 +2663,17 @@ fn run_openai_compatible_generate_exam_direct_llm(
     let payload = openai_post(profile, api_key, body)?;
     let content = openai_chat_content(&payload)?;
     let mut parsed = parse_llm_json_content(&content)?;
-    validate_exam_direct_output(&mut parsed)?;
+    if crate::cloud_direct::import_mode_system(input["outputMode"].as_str().unwrap_or("")).is_none() {
+        validate_exam_direct_output(&mut parsed)?;
+    }
     Ok(parsed)
 }
 
 /// 直出请求的用户消息前缀：题型规则表 + 范例 + 输出契约要点。
 fn exam_direct_prompt(input: &Value) -> String {
+    if let Some(instructions) = crate::cloud_direct::import_mode_system(input["outputMode"].as_str().unwrap_or("")) {
+        return instructions.to_string();
+    }
     let rules = input
         .get("taskPresentationRules")
         .and_then(Value::as_str)

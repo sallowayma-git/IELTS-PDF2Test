@@ -6,6 +6,9 @@ import { confirmItems, summarizeConfirmFailures, useConfirmedIds } from "../libr
 import { useLibraryStore } from "../library/libraryStore";
 import { importQueueGroups, type LibraryRowV1 } from "../library/libraryTypes";
 import { toUserFacingError } from "../../utils/userFacingError";
+import { WritingPanel } from "../library/WritingPanel";
+import { LIBRARY_SECTIONS, resolveLibrarySection } from "../library/libraryNavigation";
+import { MixedImportPanel } from "./MixedImportPanel";
 import { ImportDrawer } from "./ImportDrawer";
 import { useImportFiles, type ImportRejection } from "./useImportFiles";
 
@@ -80,7 +83,8 @@ function QueueGroup({
   );
 }
 
-export function ImportPage() {
+export function ImportPage({ modality }: { modality?: string }) {
+  const section = modality === "mixed" ? "mixed" : resolveLibrarySection(modality);
   const store = useLibraryStore();
   const importer = useImportFiles(store.refresh);
   const [rejected, setRejected] = useState<ImportRejection[]>([]);
@@ -92,7 +96,7 @@ export function ImportPage() {
     files: Parameters<typeof importer.importFiles>[0],
     decisions?: NonNullable<Parameters<typeof importer.importFiles>[1]>["decisions"]
   ) => {
-    const result = await importer.importFiles(files, decisions ? { decisions } : undefined);
+    const result = await importer.importFiles(files, decisions ? { decisions } : { modality: section === "listening" ? "listening" : "reading" });
     setRejected(result.rejected);
     if (result.rows.length) {
       store.prependOptimistic(result.rows);
@@ -101,7 +105,7 @@ export function ImportPage() {
         ? `已建立 ${result.rows.length} 个识别任务，但另有 ${result.rejected.length} 项没有成功（见上方清单）。`
         : `已建立 ${result.rows.length} 个识别任务，识别在后台继续，完成后在下方「待检查」里处理。`);
     }
-  }, [importer, store]);
+  }, [importer, store, section]);
 
   async function retry(id: string) {
     try {
@@ -158,7 +162,7 @@ export function ImportPage() {
   }
 
   const confirmedIds = useConfirmedIds();
-  const groups = importQueueGroups(store.rows, confirmedIds);
+  const groups = importQueueGroups(store.rows.filter((row) => section === "mixed" || row.modality === section), confirmedIds);
   const open = (id: string) => go(workspacePath(id));
 
   return (
@@ -167,10 +171,24 @@ export function ImportPage() {
         <div className="library-header-top">
           <div>
             <h1>导入</h1>
-            <p className="library-background-note">拖入或选择 PDF / DOCX，识别在后台进行。</p>
+            <p className="library-background-note">按阅读、听力、写作分类导入题目。</p>
           </div>
         </div>
       </header>
+
+      <nav className="button-row import-sections" aria-label="导入分类">
+        {[...LIBRARY_SECTIONS, { key: "mixed", label: "整卷 / 文件夹" }].map(({ key, label }) => (
+          <button
+            key={key}
+            className={section === key ? "primary" : "ghost"}
+            aria-current={section === key ? "page" : undefined}
+            disabled={importer.busy}
+            onClick={() => go(`/import?modality=${key}`)}
+          >
+            {label}导入
+          </button>
+        ))}
+      </nav>
 
       {notice ? (
         <p className="library-notice" data-testid="import-notice" role="status">
@@ -179,36 +197,39 @@ export function ImportPage() {
         </p>
       ) : null}
 
-      <ImportDrawer
-        key={panelVersion}
-        mode="page"
-        open
-        busy={importer.busy}
-        stageMessage={importer.stageMessage}
-        error={importer.error}
-        rejected={rejected}
-        onClose={() => undefined}
-        onImport={startImport}
-      />
+      {section === "writing" ? <WritingPanel refresh={store.refresh} mode="import" /> : <>
+        {section === "mixed" ? <MixedImportPanel onImported={store.refresh} /> : <ImportDrawer
+          key={`${section}-${panelVersion}`}
+          modality={section}
+          mode="page"
+          open
+          busy={importer.busy}
+          stageMessage={importer.stageMessage}
+          error={importer.error}
+          rejected={rejected}
+          onClose={() => undefined}
+          onImport={startImport}
+        />}
 
-      {store.error ? <p className="error-text">{toUserFacingError(store.error, "队列读取失败，请稍后重试。").userMessage}</p> : null}
-      <section className="import-queue" aria-label="导入进度">
-        <h2>导入进度</h2>
-        <QueueGroup title="识别中" testid="import-group-working" rows={groups.working} emptyText="没有正在识别的题目。" onOpen={open} onTrash={trash} onRetry={retry} onSetPart={setPart} />
-        <QueueGroup
-          title="待确认"
-          testid="import-group-review"
-          rows={groups.review}
-          emptyText="没有待确认的题目。识别完成的题在这里确认后进入题库。"
-          onOpen={open}
-          onTrash={trash}
-          onRetry={retry}
-          onSetPart={setPart}
-          onConfirm={(id) => void confirmRows([id])}
-          onConfirmAll={() => confirmAll(groups.review)}
-        />
-        <QueueGroup title="失败" testid="import-group-failed" rows={groups.failed} emptyText="没有失败的导入。" onOpen={open} onTrash={trash} onRetry={retry} onSetPart={setPart} />
-      </section>
+        {store.error ? <p className="error-text">{toUserFacingError(store.error, "队列读取失败，请稍后重试。").userMessage}</p> : null}
+        <section className="import-queue" aria-label="导入进度">
+          <h2>导入进度</h2>
+          <QueueGroup title="识别中" testid="import-group-working" rows={groups.working} emptyText="没有正在识别的题目。" onOpen={open} onTrash={trash} onRetry={retry} onSetPart={setPart} />
+          <QueueGroup
+            title="待确认"
+            testid="import-group-review"
+            rows={groups.review}
+            emptyText="没有待确认的题目。识别完成的题在这里确认后进入题库。"
+            onOpen={open}
+            onTrash={trash}
+            onRetry={retry}
+            onSetPart={setPart}
+            onConfirm={(id) => void confirmRows([id])}
+            onConfirmAll={() => confirmAll(groups.review)}
+          />
+          <QueueGroup title="失败" testid="import-group-failed" rows={groups.failed} emptyText="没有失败的导入。" onOpen={open} onTrash={trash} onRetry={retry} onSetPart={setPart} />
+        </section>
+      </>}
     </section>
   );
 }

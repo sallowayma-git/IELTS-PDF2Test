@@ -502,6 +502,7 @@ pub(crate) fn migrate_existing_into_library(root: &Path) -> CommandResult<usize>
     if let Ok(entries) = std::fs::read_dir(&jobs_root) {
         for entry in entries.flatten() {
             let job_json = entry.path().join("job.json");
+            if entry.path().join("mixed-import-internal.json").exists() { continue; }
             if !job_json.exists() {
                 continue;
             }
@@ -650,6 +651,7 @@ mod tests {
             task_type: "task1".to_string(),
             exam_id: "wt-test-1".to_string(),
             prompt_text: "prompt".to_string(),
+            prompt_image: String::new(),
             suggested_word_count: 150,
             status: WritingJobStatus::Draft,
             created_at: now,

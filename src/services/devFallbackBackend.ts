@@ -3635,6 +3635,7 @@ export async function devFallbackInvoke<T>(command: string, args: Record<string,
         taskType,
         examId: `wt-${taskType}-${Date.now()}`,
         promptText: input.promptText ?? "",
+        promptImage: input.promptImage ?? "",
         suggestedWordCount,
         status: "Draft",
         createdAt: now(),
@@ -3673,6 +3674,7 @@ export async function devFallbackInvoke<T>(command: string, args: Record<string,
       if (patch.taskType === "task1" || patch.taskType === "task2") job.taskType = patch.taskType;
       if (patch.examId !== undefined) job.examId = patch.examId;
       if (patch.promptText !== undefined) job.promptText = patch.promptText;
+      if (patch.promptImage !== undefined) job.promptImage = patch.promptImage;
       if (patch.suggestedWordCount !== undefined) job.suggestedWordCount = patch.suggestedWordCount;
       if (patch.status !== undefined) job.status = patch.status;
       job.updatedAt = now();
@@ -3708,6 +3710,7 @@ export async function devFallbackInvoke<T>(command: string, args: Record<string,
           examId: task.examId,
           taskType: task.taskType,
           promptText: task.promptText,
+          promptImage: task.taskType === "task1" ? task.promptImage : undefined,
           suggestedWordCount: task.suggestedWordCount,
           meta: { title: task.title, taskType: task.taskType }
         };
