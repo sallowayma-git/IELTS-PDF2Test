@@ -80,6 +80,8 @@ mod listening_audio;
 mod listening_source_v1;
 mod llm_commands;
 mod llm_gateway;
+mod llm_responses;
+mod chatgpt_auth;
 mod llm_profiles;
 mod llm_suggestions;
 mod nas_package_v2;
@@ -361,6 +363,10 @@ pub struct JobDetail {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SaveLlmProfileInput {
+    #[serde(default)]
+    pub protocol: Option<String>,
+    #[serde(default, rename = "authMode")]
+    pub auth_mode: Option<String>,
     #[serde(rename = "profileId")]
     pub profile_id: Option<String>,
     pub name: String,
@@ -1770,7 +1776,7 @@ async fn save_llm_profile(input: SaveLlmProfileInput, app: AppHandle) -> Command
 async fn delete_llm_profile(profile_id: String, app: AppHandle) -> CommandResult<Vec<Value>> {
     let root = app_root(&app)?;
     ensure_app_dirs(&root)?;
-    delete_llm_profile_core(&root, &profile_id)
+    tauri::async_runtime::spawn_blocking(move || delete_llm_profile_core(&root,&profile_id)).await.map_err(|_|"llm_profile_delete_worker_failed")?
 }
 
 #[tauri::command]
@@ -1780,6 +1786,49 @@ async fn test_llm_profile(profile_id: String, app: AppHandle) -> CommandResult<V
     tauri::async_runtime::spawn_blocking(move || test_llm_profile_core(&root, &profile_id))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn start_chatgpt_login(profile_id: Option<String>, app: AppHandle) -> CommandResult<Value> {
+    use tauri_plugin_opener::OpenerExt;
+    let root = app_root(&app)?;
+    let result = tauri::async_runtime::spawn_blocking(move || chatgpt_auth::start(&root, profile_id)).await.map_err(|_| "chatgpt_login_worker_failed")??;
+    if app.opener().open_url(result["authorizationUrl"].as_str().ok_or("chatgpt_authorize_url_missing")?, None::<&str>).is_err() {
+        let _ = chatgpt_auth::login_state(&app_root(&app)?,result["attemptId"].as_str().unwrap_or_default(),true);
+        return Err("chatgpt_browser_open_failed".into());
+    }
+    Ok(json!({"attemptId":result["attemptId"],"profileId":result["profileId"]}))
+}
+
+#[tauri::command]
+async fn get_chatgpt_login_state(attempt_id: String, app: AppHandle) -> CommandResult<Value> {
+    chatgpt_auth::login_state(&app_root(&app)?, &attempt_id, false)
+}
+
+#[tauri::command]
+async fn cancel_chatgpt_login(attempt_id: String, app: AppHandle) -> CommandResult<Value> {
+    chatgpt_auth::login_state(&app_root(&app)?, &attempt_id, true)
+}
+
+#[tauri::command]
+async fn list_chatgpt_models(profile_id: String, app: AppHandle) -> CommandResult<Value> {
+    let profile = llm_profiles::find_profile(&app_root(&app)?, &profile_id)?;
+    if !llm_responses::is_oauth(&profile) { return Err("chatgpt_profile_auth_mode_mismatch".into()); }
+    tauri::async_runtime::spawn_blocking(move || chatgpt_auth::models(&profile_id)).await.map_err(|_|"chatgpt_models_worker_failed")?
+}
+
+#[tauri::command]
+async fn disconnect_chatgpt(profile_id: String, app: AppHandle) -> CommandResult<Value> {
+    let root = app_root(&app)?;
+    let profile = llm_profiles::find_profile(&root,&profile_id)?;
+    if !llm_responses::is_oauth(&profile) { return Err("chatgpt_profile_auth_mode_mismatch".into()); }
+    tauri::async_runtime::spawn_blocking(move || chatgpt_auth::disconnect(&root,&profile_id)).await.map_err(|_|"chatgpt_disconnect_worker_failed")?
+}
+
+#[tauri::command]
+async fn open_chatgpt_usage(app: AppHandle) -> CommandResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url("https://chatgpt.com/settings/usage",None::<&str>).map_err(|_|"chatgpt_browser_open_failed".into())
 }
 
 #[tauri::command]
@@ -2347,6 +2396,12 @@ pub fn run() {
             export_authoring_v2,
             render_group_html,
             list_llm_profiles,
+            start_chatgpt_login,
+            get_chatgpt_login_state,
+            cancel_chatgpt_login,
+            list_chatgpt_models,
+            disconnect_chatgpt,
+            open_chatgpt_usage,
             run_environment_preflight,
             get_diagnostics_settings,
             save_diagnostics_settings,
@@ -11897,6 +11952,8 @@ Answers
         let root = temp_test_root();
         ensure_app_dirs(&root).unwrap();
         let public_http = SaveLlmProfileInput {
+            protocol: None,
+            auth_mode: None,
             profile_id: Some("profile-http-public".to_string()),
             name: "Public HTTP".to_string(),
             provider: "OpenAiCompatible".to_string(),
@@ -11915,6 +11972,8 @@ Answers
         );
 
         let unknown_provider = SaveLlmProfileInput {
+            protocol: None,
+            auth_mode: None,
             profile_id: Some("profile-unknown".to_string()),
             name: "Unknown".to_string(),
             provider: "MistralNative".to_string(),
@@ -11930,6 +11989,8 @@ Answers
         assert!(error.contains("unsupported_llm_provider"), "got: {error}");
 
         let credentials_in_url = SaveLlmProfileInput {
+            protocol: None,
+            auth_mode: None,
             profile_id: Some("profile-creds".to_string()),
             name: "Creds".to_string(),
             provider: "OpenAiCompatible".to_string(),
@@ -11948,6 +12009,8 @@ Answers
         );
 
         let localhost_http = SaveLlmProfileInput {
+            protocol: None,
+            auth_mode: None,
             profile_id: Some("profile-localhost".to_string()),
             name: "Local Ollama".to_string(),
             provider: "Ollama".to_string(),

@@ -90,6 +90,15 @@ pub(crate) fn save_llm_profile_core(
         return Err(format!("unsupported_llm_provider:{}", input.provider));
     }
     validate_llm_base_url(&input.base_url)?;
+    let existing = input.profile_id.as_deref().and_then(|id| find_profile(root, id).ok());
+    let protocol = input.protocol.as_deref().or_else(|| existing.as_ref()?.get("protocol")?.as_str()).unwrap_or("chat_completions");
+    let auth_mode = input.auth_mode.as_deref().or_else(|| existing.as_ref()?.get("authMode")?.as_str()).unwrap_or("api_key");
+    if existing.as_ref().is_some_and(|p| p["authMode"].as_str().unwrap_or("api_key") != auth_mode) { return Err("llm_auth_mode_change_requires_new_profile".into()); }
+    crate::llm_responses::validate_profile(&json!({"protocol":protocol,"authMode":auth_mode,"provider":input.provider,"baseUrl":input.base_url}))?;
+    if auth_mode == "chatgpt_oauth" && input.api_key.is_some() {
+        return Err("chatgpt_api_key_not_allowed".into());
+    }
+    if auth_mode == "chatgpt_oauth" && input.enabled && !input.profile_id.as_deref().is_some_and(|id|crate::chatgpt_auth::public_status(id)["sharing"]==true) { return Err("chatgpt_plan_permission_required".into()); }
     let profile_id = input
         .profile_id
         .unwrap_or_else(|| format!("profile-{}", Uuid::new_v4().simple()));
@@ -136,6 +145,8 @@ pub(crate) fn save_llm_profile_core(
         };
     let profile = json!({
         "profileId": profile_id,
+        "protocol": protocol,
+        "authMode": auth_mode,
         "name": input.name,
         "provider": input.provider,
         "baseUrl": input.base_url,
@@ -157,12 +168,16 @@ pub(crate) fn save_llm_profile_core(
         .to_string();
     profiles
         .retain(|item| item.get("profileId").and_then(Value::as_str) != Some(profile_id.as_str()));
+    if input.enabled { for other in &mut profiles { other["enabled"] = json!(false); } }
     profiles.insert(0, profile.clone());
     save_profiles(root, &profiles)?;
     Ok(profile)
 }
 
 pub(crate) fn delete_llm_profile_core(root: &Path, profile_id: &str) -> CommandResult<Vec<Value>> {
+    if find_profile(root,profile_id).ok().is_some_and(|p|crate::llm_responses::is_oauth(&p)) {
+        crate::chatgpt_auth::disconnect(root,profile_id)?;
+    }
     let mut profiles = load_profiles(root)?;
     profiles.retain(|item| item.get("profileId").and_then(Value::as_str) != Some(profile_id));
     save_profiles(root, &profiles)?;
@@ -172,19 +187,14 @@ pub(crate) fn delete_llm_profile_core(root: &Path, profile_id: &str) -> CommandR
 
 pub(crate) fn test_llm_profile_core(root: &Path, profile_id: &str) -> CommandResult<Value> {
     let started = Utc::now();
-    let profile_enabled = load_profiles(root)?
-        .iter()
-        .find(|item| item.get("profileId").and_then(Value::as_str) == Some(profile_id))
-        .and_then(|item| item.get("enabled"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    if !profile_enabled {
-        return Err(format!("profile_disabled:{}", profile_id));
-    }
+    // Testing a disabled/new connection must be possible before enabling it.
     let profile = find_profile(root, profile_id)?;
+    if crate::llm_responses::is_oauth(&profile) { crate::chatgpt_auth::clear_pause(profile_id); }
     let input = json!({
         "profile": {
             "profileId": profile_id,
+            "protocol": profile.get("protocol").cloned().unwrap_or_else(|| json!("chat_completions")),
+            "authMode": profile.get("authMode").cloned().unwrap_or_else(|| json!("api_key")),
             "provider": profile.get("provider").cloned().unwrap_or_else(|| json!("OpenAiCompatible")),
             "baseUrl": profile.get("baseUrl").cloned().unwrap_or_else(|| json!("")),
             "model": profile.get("model").cloned().unwrap_or_else(|| json!("")),

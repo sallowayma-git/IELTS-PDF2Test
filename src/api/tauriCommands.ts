@@ -243,6 +243,28 @@ export async function testLlmProfile(profileId: string): Promise<LlmTestResult> 
   return command("test_llm_profile", { profileId });
 }
 
+export interface ChatGptLoginState {
+  state: "pending" | "done" | "failed" | "cancelled";
+  profileId?: string;
+  error?: string;
+}
+export function startChatGptLogin(profileId?: string): Promise<{ attemptId: string; profileId: string }> {
+  return command("start_chatgpt_login", { profileId });
+}
+export function getChatGptLoginState(attemptId: string): Promise<ChatGptLoginState> {
+  return command("get_chatgpt_login_state", { attemptId });
+}
+export function cancelChatGptLogin(attemptId: string): Promise<ChatGptLoginState> {
+  return command("cancel_chatgpt_login", { attemptId });
+}
+export function listChatGptModels(profileId: string): Promise<Array<{ slug: string; displayName: string }>> {
+  return command("list_chatgpt_models", { profileId });
+}
+export function disconnectChatGpt(profileId: string): Promise<{ connected: boolean; revoked: boolean }> {
+  return command("disconnect_chatgpt", { profileId });
+}
+export function openChatGptUsage(): Promise<void> { return command("open_chatgpt_usage"); }
+
 export async function llmClassifyGroup(jobId: string, groupId: string, profileId: string): Promise<LlmSuggestion> {
   return command("llm_classify_group", { jobId, groupId, profileId });
 }

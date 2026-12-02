@@ -127,6 +127,8 @@ pub(crate) fn delete_profile_secret(root: &Path, profile_id: &str) -> CommandRes
 }
 
 pub(crate) fn redact_profile_for_ui(root: &Path, mut profile: Value) -> Value {
+    if profile.get("protocol").is_none() { profile["protocol"] = json!("chat_completions"); }
+    if profile.get("authMode").is_none() { profile["authMode"] = json!("api_key"); }
     let Some(profile_id) = profile
         .get("profileId")
         .and_then(Value::as_str)
@@ -134,6 +136,15 @@ pub(crate) fn redact_profile_for_ui(root: &Path, mut profile: Value) -> Value {
     else {
         return profile;
     };
+    if crate::llm_responses::is_oauth(&profile) {
+        let status = crate::chatgpt_auth::public_status(&profile_id);
+        profile["hasApiKey"] = json!(false);
+        profile["authReady"] = status["sharing"].clone();
+        profile["chatgpt"] = status;
+        if profile["authReady"] != true { profile["enabled"] = json!(false); }
+        if let Some(obj)=profile.as_object_mut() { obj.remove("apiKey"); obj.remove("apiKeySecretRef"); }
+        return profile;
+    }
     let os_has_secret = matches!(os_secret_load_secret(&profile_id), Ok(Some(_)));
     let file_has_secret =
         plaintext_secret_fallback_allowed() && file_load_secret(root, &profile_id).is_some();
@@ -229,6 +240,7 @@ pub(crate) fn load_profile_secret(root: &Path, profile_id: &str) -> Option<Strin
 }
 
 pub(crate) fn load_llm_api_key(root: &Path, profile_id: &str) -> Option<String> {
+    if find_profile(root, profile_id).ok().is_some_and(|p| crate::llm_responses::is_oauth(&p)) { return None; }
     load_profile_secret(root, profile_id).filter(|value| !value.trim().is_empty())
 }
 

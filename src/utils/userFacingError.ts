@@ -56,6 +56,15 @@ function publishCheckMessage(raw: string): string | undefined {
 }
 
 function classify(raw: string): { category: UserErrorCategory; userMessage?: string } {
+  if (raw.includes("subscription_sharing_usage_limit_exceeded")) return { category: "not_ready", userMessage: "此应用的 ChatGPT 可用额度已达上限。请在设置中管理用量，恢复后重新测试连接。" };
+  if (raw.includes("subscription_sharing_user_not_eligible")) return { category: "permission", userMessage: "当前 ChatGPT 账号或工作区暂不支持向此应用提供额度，请检查所选账号。" };
+  if (raw.includes("chatgpt_sign_in_required")) return { category: "permission", userMessage: "ChatGPT 授权已失效，请到设置中重新登录。" };
+  if (raw.includes("chatgpt_plan_permission_required")) return { category: "permission", userMessage: "尚未授权使用 ChatGPT 额度，请重新登录并允许额度使用。" };
+  if (raw.includes("chatgpt_authorization_declined")) return { category: "permission", userMessage: "已取消 ChatGPT 授权，原有模型连接保持可用。" };
+  if (raw.includes("chatgpt_login_timeout")) return { category: "not_ready", userMessage: "ChatGPT 登录等待超时，请重新开始登录。" };
+  if (raw.includes("chatgpt_secure_storage")) return { category: "runtime", userMessage: "系统凭据库不可用，无法安全保存 ChatGPT 授权，请检查系统凭据服务后重试。" };
+  if (raw.includes("chatgpt_id_token") || raw.includes("chatgpt_identity_mismatch") || raw.includes("chatgpt_client_id_mismatch")) return { category: "permission", userMessage: "ChatGPT 身份验证未通过，请重新开始登录。" };
+  if (raw.includes("llm_responses_stream_interrupted")) return { category: "runtime", userMessage: "模型连接在返回完整结果前中断，请重试识别。" };
   const publish = publishCheckMessage(raw);
   if (publish) return { category: "validation", userMessage: publish };
   if (raw.includes("EDIT_VERSION_CONFLICT")) {

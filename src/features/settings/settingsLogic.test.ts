@@ -3,6 +3,10 @@ import { cloudShouldBeEnabledAfterSave, describePipelineMode, hasCloudConnection
 import { DEFAULT_APP_SETTINGS, readAppSettings } from "./appSettings";
 
 describe("保存有效密钥即启用云端", () => {
+  it("OAuth 需要授权与完成的连接测试，不依赖 API key", () => {
+    expect(cloudShouldBeEnabledAfterSave({ toggle: false, testOk: true, hasKey: false, authReady: true, provider: "OpenAiCompatible" })).toBe(true);
+    expect(cloudShouldBeEnabledAfterSave({ toggle: false, testOk: true, hasKey: false, authReady: false, provider: "OpenAiCompatible" })).toBe(false);
+  });
   it("连接测试通过且有密钥：即使没勾选开关也启用", () => {
     expect(cloudShouldBeEnabledAfterSave({ toggle: false, testOk: true, hasKey: true, provider: "OpenAiCompatible" })).toBe(true);
   });

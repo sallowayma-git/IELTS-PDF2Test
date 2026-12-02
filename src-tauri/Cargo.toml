@@ -32,6 +32,8 @@ quick-xml = "0.39"
 zip = { version = "2.4.2", default-features = false, features = ["flate2", "deflate-flate2"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 base64 = "0.22"
+rand = "0.8"
+jsonwebtoken = "9"
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
 rust_xlsxwriter = "0.102"

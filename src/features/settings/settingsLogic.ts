@@ -12,9 +12,10 @@ export function cloudShouldBeEnabledAfterSave(input: {
   testOk: boolean;
   hasKey: boolean;
   provider: string;
+  authReady?: boolean;
 }): boolean {
   if (input.toggle) return true;
-  return input.testOk && (input.hasKey || input.provider === "Ollama");
+  return input.testOk && (input.hasKey || input.authReady || input.provider === "Ollama");
 }
 
 /** 是否已连接云端：存在一个启用中的真实 profile（与导入时的判定一致）。 */

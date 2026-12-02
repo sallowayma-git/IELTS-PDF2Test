@@ -34,6 +34,7 @@
     "targets": "all",
     "externalBin": [],
     "resources": [
+      "../THIRD_PARTY_NOTICES",
       "../sidecars",
       "resources/cloud-direct"
     ]

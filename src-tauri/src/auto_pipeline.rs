@@ -297,7 +297,7 @@ pub(crate) fn select_llm_profile(
             .map(|value| value == "OpenAiCompatible")
             .unwrap_or(false);
         let score = (
-            if has_api_key { 2 } else { 0 },
+            if has_api_key || profile["authReady"] == true { 2 } else { 0 },
             if !is_placeholder { 1 } else { 0 },
             if is_openai_compatible { 1 } else { 0 },
         );

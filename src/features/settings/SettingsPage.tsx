@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getDiagnosticsSettings,
   getAppBuildInfo,
@@ -8,12 +8,13 @@ import {
   saveDiagnosticsSettings,
   saveLlmProfile,
   savePipelineSettings,
-  testLlmProfile
+  testLlmProfile,
+  startChatGptLogin, getChatGptLoginState, cancelChatGptLogin, listChatGptModels, disconnectChatGpt, openChatGptUsage
 } from "../../api/tauriCommands";
 import type { AppBuildInfo } from "../../api/tauriCommands";
 import { chooseExportDirectory } from "../../api/desktopDialogs";
 import { toUserFacingError } from "../../utils/userFacingError";
-import type { DiagnosticsSettings, EnvironmentPreflightReport, LlmProfilePublic, LlmTestResult, PipelineMode } from "../../types";
+import type { DiagnosticsSettings, EnvironmentPreflightReport, LlmProfilePublic, LlmTestResult, PipelineMode, LlmProtocol, LlmAuthMode } from "../../types";
 import { useAppSettings } from "./appSettings";
 import { ReviewOperatorSettings } from "./ReviewOperatorSettings";
 import { cloudShouldBeEnabledAfterSave, describePipelineMode, normalizePipelineMode } from "./settingsLogic";
@@ -41,6 +42,9 @@ const SUPPORTED_PROVIDERS = [
 type ProviderValue = (typeof SUPPORTED_PROVIDERS)[number]["value"];
 
 interface ModelForm {
+  protocol: LlmProtocol;
+  authMode: LlmAuthMode;
+  authReady: boolean;
   profileId?: string;
   name: string;
   provider: ProviderValue;
@@ -53,6 +57,7 @@ interface ModelForm {
 
 function blankForm(): ModelForm {
   return {
+    protocol: "chat_completions", authMode: "api_key", authReady: false,
     name: "默认模型",
     provider: "OpenAiCompatible",
     baseUrl: "https://api.openai.com/v1",
@@ -65,6 +70,7 @@ function blankForm(): ModelForm {
 
 function toForm(profile: LlmProfilePublic): ModelForm {
   return {
+    protocol: profile.protocol ?? "chat_completions", authMode: profile.authMode ?? "api_key", authReady: profile.authReady ?? false,
     profileId: profile.profileId,
     name: profile.name,
     provider: profile.provider === "Ollama" ? "Ollama" : "OpenAiCompatible",
@@ -102,6 +108,71 @@ export function SettingsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [buildInfo, setBuildInfo] = useState<AppBuildInfo>();
+  const [loginAttempt, setLoginAttempt] = useState<string>();
+  const [chatGptModels, setChatGptModels] = useState<Array<{ slug: string; displayName: string }>>([]);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  useEffect(() => {
+    if (!loginAttempt) return;
+    let stopped = false;
+    let polling = false;
+    const timer = window.setInterval(async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const status = await getChatGptLoginState(loginAttempt);
+        if (stopped || status.state === "pending") return;
+        if (status.state === "done") {
+          const list = await listLlmProfiles();
+          if (stopped || !mounted.current) return;
+          const connected = list.find((p) => p.profileId === status.profileId);
+          setProfiles(list);
+          if (connected) { setForm(toForm(connected)); setCloudEnabled(false); }
+          setNotice(connected?.chatgpt?.sharing ? "已连接 ChatGPT，请选择模型并保存测试。" : "已登录，但尚未授权使用 ChatGPT 额度，请重新登录并授权。");
+        } else if (status.state === "failed") {
+          setError(describeSettingsError(status.error, "ChatGPT 登录未完成，请重试。"));
+        }
+        setLoginAttempt(undefined);
+      } catch (caught) { if (!stopped) { setError(describeSettingsError(caught, "查询登录状态失败。")); setLoginAttempt(undefined); } }
+      finally { polling = false; }
+    }, 1000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [loginAttempt]);
+
+  useEffect(() => {
+    setChatGptModels([]);
+    if (form.authMode !== "chatgpt_oauth" || !form.profileId || !form.authReady) return;
+    let cancelled = false;
+    listChatGptModels(form.profileId).then((models) => {
+      if (cancelled) return;
+      setChatGptModels(models);
+      setForm((current) => ({ ...current, model: models.some((m) => m.slug === current.model) ? current.model : models[0]?.slug ?? "" }));
+    }).catch((caught) => { if (!cancelled) setError(describeSettingsError(caught, "获取 ChatGPT 模型失败。")); });
+    return () => { cancelled = true; };
+  }, [form.authMode, form.profileId, form.authReady]);
+
+  async function loginChatGpt() {
+    setError(undefined); setBusy("saving");
+    try {
+      const attempt = await startChatGptLogin(form.authMode === "chatgpt_oauth" ? form.profileId : undefined);
+      if (mounted.current) { patchForm({ profileId: attempt.profileId }); setLoginAttempt(attempt.attemptId); }
+    } catch (caught) { setError(describeSettingsError(caught, "无法开始 ChatGPT 登录。")); }
+    finally { setBusy("idle"); }
+  }
+
+  async function disconnectAccount() {
+    if (!form.profileId) return;
+    setBusy("saving"); setError(undefined);
+    try {
+      const result = await disconnectChatGpt(form.profileId);
+      setForm((current) => ({ ...current, authReady: false }));
+      setCloudEnabled(false); setChatGptModels([]);
+      setProfiles(await listLlmProfiles());
+      setNotice(result.revoked ? "已断开 ChatGPT 连接。" : "本机已断开连接；远程撤销未完成，可在 ChatGPT 用量设置中移除应用授权。");
+    } catch (caught) { setError(describeSettingsError(caught, "断开连接失败。")); }
+    finally { setBusy("idle"); }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +214,8 @@ export function SettingsPage() {
       profileId,
       name: form.name.trim() || "默认模型",
       provider: form.provider,
+      protocol: form.protocol,
+      authMode: form.authMode,
       baseUrl: form.baseUrl.trim(),
       model: form.model.trim(),
       // 留空表示不改动已保存的 Key。
@@ -161,18 +234,19 @@ export function SettingsPage() {
     setNotice(undefined);
     setTestResult(undefined);
     try {
-      const saved = await saveLlmProfile(profileInput(toggle));
+      const saved = await saveLlmProfile(profileInput(form.authMode === "chatgpt_oauth" ? false : toggle));
       setBusy("testing");
       const result = await testLlmProfile(saved.profileId);
       setTestResult(result);
       // 保存了一个能用的密钥 = 要用云端：自动启用，不必再单独勾一次开关。
-      const enable = cloudShouldBeEnabledAfterSave({
+      const enable = form.authMode === "chatgpt_oauth" ? result.ok && form.authReady : cloudShouldBeEnabledAfterSave({
         toggle,
         testOk: result.ok,
         hasKey: Boolean(form.apiKey) || form.hasApiKey,
-        provider: form.provider
+        provider: form.provider,
+        authReady: form.authReady
       });
-      if (enable && !toggle) {
+      if (enable && (!toggle || form.authMode === "chatgpt_oauth")) {
         await saveLlmProfile({ ...profileInput(true, saved.profileId), apiKey: undefined });
       }
       setCloudEnabled(enable);
@@ -197,17 +271,7 @@ export function SettingsPage() {
     }
     if (!form.profileId) return;
     try {
-      await saveLlmProfile({
-        profileId: form.profileId,
-        name: form.name,
-        provider: form.provider,
-        baseUrl: form.baseUrl,
-        model: form.model,
-        temperature: 0,
-        timeoutMs: form.timeoutMs,
-        forceJson: true,
-        enabled: false
-      });
+      await saveLlmProfile(profileInput(false));
       setNotice("已关闭云端识别，导入只跑本地识别。");
       setReloadTick((value) => value + 1);
     } catch (caught) {
@@ -267,10 +331,32 @@ export function SettingsPage() {
 
       <section className="settings-group">
         <h2>模型识别</h2>
+        <label className="settings-field">连接方式
+          <select data-testid="settings-auth-mode" value={form.authMode} disabled={busy !== "idle" || Boolean(loginAttempt)} onChange={(event) => {
+            const mode = event.target.value as LlmAuthMode;
+            const saved = profiles.find((p) => (p.authMode ?? "api_key") === mode);
+            setForm(saved ? toForm(saved) : { ...blankForm(), authMode: mode, protocol: mode === "chatgpt_oauth" ? "responses" : "chat_completions", model: mode === "chatgpt_oauth" ? "" : "gpt-4.1" });
+            setCloudEnabled(Boolean(saved?.enabled)); setTestResult(undefined); setNotice(undefined); setError(undefined);
+          }}>
+            <option value="api_key">API Key / 本地模型</option><option value="chatgpt_oauth">ChatGPT 账号</option>
+          </select>
+        </label>
+        {form.authMode === "chatgpt_oauth" ? <div data-testid="settings-chatgpt">
+          <p>{profiles.find((p) => p.profileId === form.profileId)?.chatgpt?.email ?? "使用自己的 ChatGPT 账号"} · {form.authReady ? "已授权使用 ChatGPT 额度" : "尚未授权使用额度"}</p>
+          <div className="button-row">
+            <button data-testid="settings-chatgpt-login" disabled={busy !== "idle" || Boolean(loginAttempt)} onClick={() => void loginChatGpt()}>{form.authReady ? "重新登录 ChatGPT" : "Continue with ChatGPT"}</button>
+            {loginAttempt ? <button onClick={() => void cancelChatGptLogin(loginAttempt).then(() => { setLoginAttempt(undefined); setNotice("已取消登录。"); }).catch((caught) => setError(describeSettingsError(caught, "取消登录失败。")))}>取消登录</button> : null}
+            {form.profileId ? <button disabled={busy !== "idle" || Boolean(loginAttempt)} onClick={() => void disconnectAccount()}>断开连接</button> : null}
+            <button onClick={() => void openChatGptUsage().catch((caught) => setError(describeSettingsError(caught, "无法打开用量设置。")))}>管理用量</button>
+          </div>
+          {loginAttempt ? <p role="status">等待浏览器完成 ChatGPT 授权…</p> : null}
+          <small>使用所选账号授权的 ChatGPT 计划额度；不会自动切换到 API Key 计费。</small>
+        </div> : null}
         <label className="settings-toggle">
           <input
             type="checkbox"
             checked={cloudEnabled}
+            disabled={busy !== "idle" || Boolean(loginAttempt) || (form.authMode === "chatgpt_oauth" && (!form.authReady || !form.model))}
             data-testid="settings-cloud-enabled"
             onChange={(event) => void toggleCloud(event.target.checked)}
           />
@@ -292,6 +378,7 @@ export function SettingsPage() {
             onChange={(event) => updateSettings({ cloudTokenBudget: Number(event.target.value) })}
           />
           <small>按输入和输出 token 合计；达到上限后停止该份试卷后续云端请求。默认 300,000，可按试卷大小调整。校核仅请求待复核范围；缓存命中与实际用量可在题目工作区查看。</small>
+          {form.authMode === "chatgpt_oauth" ? <small data-testid="settings-soft-budget">ChatGPT 使用软预算：达到预算后停止后续请求，最后一次调用可能超过剩余预算。此预算不代表账号剩余额度。</small> : null}
         </label>
 
         <label className="settings-field">
@@ -307,7 +394,7 @@ export function SettingsPage() {
           <small>{describePipelineMode(pipelineMode)}切换只影响之后导入的试卷；已在处理中的作业保持原链路。听力卷暂不走直出链。</small>
         </label>
 
-        <label className="settings-field">
+        {form.authMode === "api_key" ? <><label className="settings-field">
           服务地址
           <input
             value={form.baseUrl}
@@ -316,18 +403,25 @@ export function SettingsPage() {
             onChange={(event) => patchForm({ baseUrl: event.target.value })}
           />
         </label>
+        <label className="settings-field">请求协议
+          <select data-testid="settings-protocol" value={form.protocol} onChange={(event) => patchForm({ protocol: event.target.value as LlmProtocol })}>
+            <option value="chat_completions">Chat Completions (/chat/completions)</option><option value="responses">Responses (/responses)</option>
+          </select>
+        </label></> : null}
 
         <label className="settings-field">
           模型
-          <input
+          {form.authMode === "chatgpt_oauth" ? <select data-testid="settings-model" value={form.model} onChange={(event) => patchForm({ model: event.target.value })}>
+            <option value="">选择账号可用模型</option>{chatGptModels.map((m) => <option key={m.slug} value={m.slug}>{m.displayName}</option>)}
+          </select> : <input
             value={form.model}
             data-testid="settings-model"
             placeholder="gpt-4.1"
             onChange={(event) => patchForm({ model: event.target.value })}
-          />
+          />}
         </label>
 
-        <label className="settings-field">
+        {form.authMode === "api_key" ? <label className="settings-field">
           API Key
           <input
             type="password"
@@ -336,13 +430,13 @@ export function SettingsPage() {
             placeholder={form.hasApiKey ? "已保存，留空表示不修改" : "粘贴 API Key"}
             onChange={(event) => patchForm({ apiKey: event.target.value })}
           />
-        </label>
+        </label> : null}
 
         <div className="button-row">
           <button
             className="primary"
             data-testid="settings-save-test"
-            disabled={busy !== "idle"}
+            disabled={busy !== "idle" || Boolean(loginAttempt) || (form.authMode === "chatgpt_oauth" && (!form.authReady || !form.model))}
             onClick={() => void saveAndTest()}
           >
             {busy === "saving" ? "正在保存…" : busy === "testing" ? "正在测试连接…" : "保存并测试"}
@@ -398,8 +492,8 @@ export function SettingsPage() {
 
         {advancedOpen ? (
           <div className="settings-advanced" data-testid="settings-advanced">
-            <label className="settings-field">
-              协议
+            {form.authMode === "api_key" ? <label className="settings-field">
+              服务类型
               <select
                 value={form.provider}
                 data-testid="settings-provider"
@@ -410,7 +504,7 @@ export function SettingsPage() {
                 ))}
               </select>
               <small>只列出当前真正支持的协议；新增协议需要先有对应的请求适配器和测试。</small>
-            </label>
+            </label> : null}
 
             <label className="settings-field">
               请求超时（毫秒）

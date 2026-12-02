@@ -138,6 +138,8 @@ pub(crate) fn make_llm_input(
         "job": {"jobId": job.job_id, "title": job.title, "category": job.category, "frequency": job.frequency, "tags": job.tags},
         "profile": {
             "profileId": profile_id,
+            "protocol": profile.get("protocol").cloned().unwrap_or_else(|| json!("chat_completions")),
+            "authMode": profile.get("authMode").cloned().unwrap_or_else(|| json!("api_key")),
             "provider": profile.get("provider").cloned().unwrap_or_else(|| json!("OpenAiCompatible")),
             "baseUrl": profile.get("baseUrl").cloned().unwrap_or_else(|| json!("")),
             "model": profile.get("model").cloned().unwrap_or_else(|| json!("")),
@@ -154,6 +156,8 @@ pub(crate) fn make_llm_input(
 pub(crate) fn profile_payload(profile: &Value, profile_id: &str) -> Value {
     json!({
         "profileId": profile_id,
+        "protocol": profile.get("protocol").cloned().unwrap_or_else(|| json!("chat_completions")),
+        "authMode": profile.get("authMode").cloned().unwrap_or_else(|| json!("api_key")),
         "provider": profile.get("provider").cloned().unwrap_or_else(|| json!("OpenAiCompatible")),
         "baseUrl": profile.get("baseUrl").cloned().unwrap_or_else(|| json!("")),
         "model": profile.get("model").cloned().unwrap_or_else(|| json!("")),

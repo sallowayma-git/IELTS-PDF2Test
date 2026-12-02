@@ -1,7 +1,13 @@
 import type { InteractionSpec } from "./authoring-ir";
 export type LlmProvider = "OpenAiCompatible" | "AnthropicCompatible" | "Ollama" | "Custom";
+export type LlmProtocol = "chat_completions" | "responses";
+export type LlmAuthMode = "api_key" | "chatgpt_oauth";
 
 export interface LlmProfilePublic {
+  protocol?: LlmProtocol;
+  authMode?: LlmAuthMode;
+  authReady?: boolean;
+  chatgpt?: { connected: boolean; sharing: boolean; email?: string; expiresAt?: number };
   profileId: string;
   name: string;
   provider: LlmProvider;
@@ -18,6 +24,8 @@ export interface LlmProfilePublic {
 }
 
 export interface SaveLlmProfileInput {
+  protocol?: LlmProtocol;
+  authMode?: LlmAuthMode;
   profileId?: string;
   name: string;
   provider: LlmProvider;
