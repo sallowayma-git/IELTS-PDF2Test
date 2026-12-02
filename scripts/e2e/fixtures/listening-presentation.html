@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="UTF-8"><title>Listening presentation verification</title>
+<style>body{margin:0;font:16px Arial,sans-serif}header.test-controls{padding:8px}.exam-canvas-v2{height:calc(100vh - 50px);position:relative}</style>
+</head><body><div id="root"></div><script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {ExamCanvas} from '/src/exam-canvas/ExamCanvas.tsx';
+import fixture from '/fixtures/golden/synthetic/ielts/early-approaches-authoring-v2.json';
+import '/src/styles/ielts-paper.css';
+import '/src/styles/exam-canvas.css';
+const source=structuredClone(fixture);
+source.jobId='listening-presentation'; source.modality='listening'; delete source.passage;
+source.taskGroups=[];source.answerSlots={};source.answerKey={};
+const text=(id,value)=>({type:'text',id,text:value,sourceAnchors:[],provenanceStatus:'source'});
+const paragraph=(id,children)=>({type:'paragraph',id,children,sourceAnchors:[],provenanceStatus:'source'});
+for(const [number,type] of [[21,'note_completion'],[22,'table_completion'],[31,'flowchart_completion']]){
+ const slotId=`q${number}`,id=`g${number}`,host=`host-${number}`;
+ const blank={type:'answer_slot',id:`blank-${number}`,slotId,displayLabel:String(number),inline:true,sourceAnchors:[],provenanceStatus:'source'};
+ const content=paragraph(host,[text(`label-${number}`,number===21?'Research topic: ':'Send the application to '),blank]);
+ const stimulus=number===22?[{type:'table',id:'form-table',rows:[{type:'table_row',id:'table-row',cells:[{type:'table_cell',id:'table-cell',rowSpan:1,colSpan:1,children:[content],sourceAnchors:[],provenanceStatus:'source'}],sourceAnchors:[],provenanceStatus:'source'}],sourceAnchors:[],provenanceStatus:'source'}]:number===21?[{type:'heading',id:'notes-title',level:3,children:[text('notes-title-text','Research project notes')],sourceAnchors:[],provenanceStatus:'source'},{type:'bullet_list',id:'notes',items:[{type:'list_item',id:'notes-item',children:[content],sourceAnchors:[],provenanceStatus:'source'}],sourceAnchors:[],provenanceStatus:'source'}]:[{type:'flowchart',id:'flow',steps:[{type:'flow_step',id:'flow-stage',children:[content],sourceAnchors:[],provenanceStatus:'source'}],sourceAnchors:[],provenanceStatus:'source'}];
+ const template=structuredClone(fixture.taskGroups[0]);
+ Object.assign(template,{taskId:id,taskType:type,displayRange:{kind:'range',start:number,end:number},instructions:[paragraph(`instruction-${number}`,[text(`instruction-text-${number}`,`Questions ${number} Complete the ${number===21?'notes':number===22?'table':'flow-chart'} below. Write ONE WORD ONLY.`)])],stimulus});delete template.optionBank;
+ template.responseGroups=[{responseGroupId:`response-${number}`,kind:'text_entry',slotIds:[slotId],cardinality:{min:1,max:1,exact:1},assignment:'per_slot',scoringPolicy:'per_slot_ielts_normalized',duplicatePolicy:'reject_submission',allowOptionReuse:false,sourceAnchors:[]}];
+ source.taskGroups.push(template);
+ source.answerSlots[slotId]={slotId,questionNumber:number,displayLabel:String(number),hostType:'paragraph',hostNodeId:host,interaction:'text',participation:'scoring',confidence:1,constraints:{maxWords:1},sourceAnchors:[]};source.answerKey[slotId]={kind:'unresolved'};
+}
+source.listening={scope:'partial_practice',parts:[{partId:'part-3',displayLabel:'SECTION 3',expectedQuestionNumbers:[21,22],taskIds:['g21','g22'],sourceAnchors:[]},{partId:'part-4',displayLabel:'SECTION 4',expectedQuestionNumbers:[31],taskIds:['g31'],sourceAnchors:[]}]};
+function App(){const [mode,setMode]=React.useState('author');return React.createElement(React.Fragment,null,React.createElement('header',{className:'test-controls'},React.createElement('button',{id:'toggle-mode',onClick:()=>setMode(mode==='author'?'student':'author')},'Toggle preview')),React.createElement(ExamCanvas,{key:mode,authoring:source,mode}));}
+createRoot(document.getElementById('root')).render(React.createElement(App));
+</script></body></html>

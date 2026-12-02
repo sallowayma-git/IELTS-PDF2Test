@@ -1,12 +1,11 @@
 import type { AnswerValueV2 } from "../types";
-import type { ListeningPartView } from "./listeningWorkspace";
+import { visibleTaskIds, type ListeningPartView } from "./listeningWorkspace";
 
 /**
  * 底部题号导航（QuestionNavBar）的数据推导，纯函数、可单测。
  *
  * - 阅读稿：只有一个 section，名称由权威稿 category 决定，永远 active、不可切换。
- * - 听力稿：listeningParts 的**每个** Part 都是一个可切换 section（没有 Part → 题组映射的
- *   Part 与 visibleTaskIds 一样显示全部题组）；section 的题目集合与 ExamCanvas 的
+ * - 听力稿：每个 Part 都可切换；仅在整份稿没有任何 Part 映射时回退显示全部题组。；section 的题目集合与 ExamCanvas 的
  *   shownTaskIds（visibleTaskIds）显示语义保持一致，切 Part 就是
  *   ExamCanvas 的 selectedPart state，页面与底部导航永远看同一份状态。
  * - 题位顺序 = 题面出现顺序（taskGroup → responseGroup → slotIds），与逐题列表一致。
@@ -119,15 +118,12 @@ export function buildQuestionNavModel(input: QuestionNavInput): QuestionNavModel
     };
   }
 
-  // 听力稿：**每个 Part 都生成一个可切换 section**——不管它有没有 Part → 题组映射。
-  // 没映射的 Part 与 visibleTaskIds 的行为一致（显示全部题组），保证导航计数和
-  // 右侧题面永远对得上；在此之前「完全无映射退化为单一 Part 1」的捷径让底部导航
-  // 失去了 Part 切换能力（与旧 ListeningHeader 行为相比是回退），已移除。
-  const allTaskIds = new Set(taskGroups.map((task) => task.taskId));
+  // 与题面共用过滤规则，已识别稿中的空 Part 不重复全卷题目。
+  const allTaskIds = taskGroups.map((task) => task.taskId);
   const currentPart = input.selectedPart ?? parts[0].ordinal;
   return {
     sections: parts.map((part) => {
-      const visible = part.taskIds.length ? new Set(part.taskIds) : allTaskIds;
+      const visible = new Set(visibleTaskIds(allTaskIds, parts, part.ordinal));
       const questions = slotIds
         .filter((slotId) => visible.has(taskIdOfSlot.get(slotId) ?? ""))
         .map(questionOf);

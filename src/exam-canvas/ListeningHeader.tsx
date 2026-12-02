@@ -52,9 +52,10 @@ export function ListeningHeader({
   lockedRef.current = locked;
 
   const current = parts.find((part) => part.ordinal === selectedPart) ?? parts[0];
+  if (!current) return null;
   const noAudio = !parts.some((part) => part.audio);
 
-  // 没有任何音频：选中的文件按自然顺序落到 Part 1..n；否则替换/补齐当前 Part。
+  // 首次添加按自然顺序绑定当前稿的真实 Part；否则替换/补齐当前 Part。
   const addAudio = async () => {
     if (lockedRef.current) return;
     const picked = await chooseAudioFiles();
@@ -66,7 +67,9 @@ export function ListeningHeader({
         const ordered = addAudioEntries([], picked).entries;
         for (const [index, entry] of ordered.entries()) {
           if (lockedRef.current) break;
-          await bindListeningAudio(itemId, index + 1, entry.path);
+          const ordinal = parts[index]?.ordinal;
+          if (ordinal === undefined) break;
+          await bindListeningAudio(itemId, ordinal, entry.path);
         }
       } else {
         await bindListeningAudio(itemId, current.ordinal, picked[0]);

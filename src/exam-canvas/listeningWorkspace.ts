@@ -10,7 +10,7 @@ export const DEFAULT_LISTENING_PARTS = 4;
 export interface ListeningPartView {
   ordinal: number;
   label: string;
-  /** Empty when the IR has no part → task mapping yet (then every group is shown). */
+  /** All groups are shown only when no part in the entire draft maps tasks yet. */
   taskIds: string[];
   audio?: ListeningAudioAsset;
 }
@@ -28,12 +28,17 @@ export function listeningParts(
   bindings: readonly ListeningAudioAsset[]
 ): ListeningPartView[] {
   const irParts = authoring.listening?.parts ?? [];
-  const maxBound = bindings.reduce((max, binding) => Math.max(max, binding.partOrdinal), 0);
-  const count = Math.max(DEFAULT_LISTENING_PARTS, irParts.length, maxBound);
+  // Printed identity survives partial imports (e.g. only part-3); array order
+  // is never an audio binding key. Keep four placeholders only before recognition.
+  const irByOrdinal = new Map(irParts.map((part, index) => {
+    const match = /^part-([1-9]\d*)$/.exec(part.partId);
+    return [match ? Number(match[1]) : index + 1, part] as const;
+  }));
+  const ordinals = new Set(irParts.length ? irByOrdinal.keys() : Array.from({ length: DEFAULT_LISTENING_PARTS }, (_, index) => index + 1));
+  for (const binding of bindings) ordinals.add(binding.partOrdinal);
   const byOrdinal = new Map(bindings.map((binding) => [binding.partOrdinal, binding]));
-  return Array.from({ length: count }, (_, index) => {
-    const ordinal = index + 1;
-    const irPart = irParts[index];
+  return [...ordinals].sort((a, b) => a - b).map((ordinal) => {
+    const irPart = irByOrdinal.get(ordinal);
     return {
       ordinal,
       label: irPart?.displayLabel || `Part ${ordinal}`,
@@ -45,7 +50,7 @@ export function listeningParts(
 
 export function visibleTaskIds(allTaskIds: readonly string[], parts: readonly ListeningPartView[], selected?: number): string[] {
   const part = parts.find((candidate) => candidate.ordinal === selected);
-  if (!part || !part.taskIds.length) return [...allTaskIds];
+  if (!part || !parts.some((candidate) => candidate.taskIds.length)) return [...allTaskIds];
   const wanted = new Set(part.taskIds);
   return allTaskIds.filter((taskId) => wanted.has(taskId));
 }

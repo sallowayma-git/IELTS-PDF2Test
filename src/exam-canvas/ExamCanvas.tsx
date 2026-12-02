@@ -523,6 +523,7 @@ function VisualAssetNode({ node, canvas, select }: {
   const { answers, setOption } = useContext(CanvasAnswersContext);
   const [preview, setPreview] = useState<AuthoringAssetPreview>();
   const [failed, setFailed] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ uri: string; width: number; height: number }>();
   useEffect(() => {
     let active = true;
     setPreview(undefined);
@@ -546,13 +547,17 @@ function VisualAssetNode({ node, canvas, select }: {
   const height = Math.max(0.01, cropHeight);
   const displayWidth = Math.min(100, Math.max(10, node.display?.widthPercent ?? 100));
   const align = node.display?.align ?? "center";
+  const measured = preview && naturalSize?.uri === preview.resourceUri ? naturalSize : undefined;
+  const imageWidth = preview?.widthPx || measured?.width;
+  const imageHeight = preview?.heightPx || measured?.height;
   const frameStyle: CSSProperties = {
     width: `${displayWidth}%`,
     maxWidth: node.display?.maxWidthPx ? `${node.display.maxWidthPx}px` : undefined,
     marginLeft: align === "center" || align === "right" ? "auto" : undefined,
     marginRight: align === "center" || align === "left" ? "auto" : undefined,
-    aspectRatio: preview?.widthPx && preview.heightPx
-      ? `${preview.widthPx * width} / ${preview.heightPx * height}`
+    minHeight: imageWidth && imageHeight ? 0 : undefined,
+    aspectRatio: imageWidth && imageHeight
+      ? `${imageWidth * width} / ${imageHeight * height}`
       : undefined
   };
   const imageStyle: CSSProperties = {
@@ -571,7 +576,11 @@ function VisualAssetNode({ node, canvas, select }: {
     onClick={select}
   >
     <div className="v2-asset-frame" style={frameStyle}>
-      {preview ? <img src={preview.resourceUri} alt={altText} style={imageStyle} draggable={false} /> : <div className="v2-asset-placeholder"><span>{failed ? "视觉资源无法读取" : "正在载入视觉资源…"}</span><small>{node.assetId}</small></div>}
+      {preview ? <img src={preview.resourceUri} alt={altText} style={imageStyle} draggable={false}
+        onLoad={event => {
+          const img = event.currentTarget;
+          if (!preview.widthPx || !preview.heightPx) setNaturalSize({ uri: preview.resourceUri, width: img.naturalWidth, height: img.naturalHeight });
+        }} /> : <div className="v2-asset-placeholder"><span>{failed ? "视觉资源无法读取" : "正在载入视觉资源…"}</span><small>{node.assetId}</small></div>}
       {node.type !== "image" ? (node.hotspots ?? []).map((hotspot) => {
         const left = (hotspot.normalizedRect[0] - cropX) / width;
         const top = (hotspot.normalizedRect[1] - cropY) / height;
@@ -637,7 +646,7 @@ function ContentNodes({ nodes, canvas }: { nodes: ContentNodeV2[] | undefined; c
       }
       case "table": {
         const columnCount = Math.max(0, ...node.rows.map((row) => row.cells.reduce((count, cell) => count + Math.max(1, cell.colSpan), 0)));
-        const table = <table key={node.id} data-editor-id={node.id} className={`v2-table${authorClass}${selectedClass}`} onClick={select}><tbody>{node.rows.map((row) => <tr key={row.id} data-editor-id={row.id}>{row.cells.map((cell) => { const Cell = cell.headerScope && cell.headerScope !== "none" ? "th" : "td"; return <Cell key={cell.id} data-editor-id={cell.id} rowSpan={cell.rowSpan || 1} colSpan={cell.colSpan || 1} scope={Cell === "th" ? cell.headerScope === "column" ? "col" : "row" : undefined}><ContentNodes nodes={cell.children} canvas={canvas} /></Cell>; })}</tr>)}</tbody></table>;
+        const table = <table key={node.id} data-editor-id={node.id} className={`v2-table${authorClass}${selectedClass}`} onClick={select}><tbody>{node.rows.map((row) => <tr key={row.id} data-editor-id={row.id}>{row.cells.map((cell) => { const Cell = cell.headerScope && cell.headerScope !== "none" ? "th" : "td"; return <Cell key={cell.id} data-editor-id={cell.id} rowSpan={cell.rowSpan || 1} colSpan={cell.colSpan || 1} scope={Cell === "th" ? cell.headerScope === "column" ? "col" : "row" : undefined} tabIndex={canvas.mode === "author" ? 0 : undefined} onClick={(event) => { if (canvas.mode === "author") { event.stopPropagation(); canvas.onSelect?.(cell.id); } }} onKeyDown={(event) => { if (canvas.mode === "author" && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); event.stopPropagation(); canvas.onSelect?.(cell.id); } }}><ContentNodes nodes={cell.children} canvas={canvas} /></Cell>; })}</tr>)}</tbody></table>;
         if (canvas.mode !== "author" || !canvas.onStructureAction) return table;
         const lastRow = node.rows.at(-1);
         return <div key={node.id} className="v2-table-frame">
@@ -669,7 +678,7 @@ function ContentNodes({ nodes, canvas }: { nodes: ContentNodeV2[] | undefined; c
           : control;
         if (slot.interaction === "text") {
           // 学生预览也要能真实输入（与学生 AnswerSlotNode 行为一致），不再是无回显的 uncontrolled 输入框。
-          return withTools(<label key={node.id} data-editor-id={node.id} className={`v2-answer-slot v2-answer-slot-text${authorClass}${selectedClass}`} onClick={select}><span className="v2-slot-label">{slot.displayLabel}</span><input type="text" name={slot.slotId} readOnly={canvas.locked} value={values[0] ?? ""} placeholder={node.placeholder || "Answer"} onChange={(event) => canvasState.setText(slot.slotId, event.target.value)} /></label>);
+          return withTools(<label key={node.id} data-editor-id={node.id} className={`v2-answer-slot v2-answer-slot-text${authorClass}${selectedClass}`} onClick={select}><span className="v2-slot-label">{slot.displayLabel}</span><input type="text" name={slot.slotId} aria-label={`Answer ${slot.displayLabel}`} maxLength={slot.constraints?.maxCharacters} readOnly={canvas.locked} value={values[0] ?? ""} placeholder={node.placeholder || "Answer"} onChange={(event) => canvasState.setText(slot.slotId, event.target.value)} /></label>);
         }
         if (slot.interaction === "select") {
           const binding = slotPresentationFor(canvas.authoring, slot.slotId);
@@ -809,9 +818,9 @@ function AnswerDropTarget({
         if (canvas.mode === "author") canvas.onSelect?.(slotId);
       }}
     >
-      {placement === "passage" ? <span className="v2-answer-dropzone-label">{targetLabel} ({slot.displayLabel})</span> : <span className="v2-answer-dropzone-label">{slot.displayLabel}</span>}
+      {placement === "passage" ? <span className="v2-answer-dropzone-label">{targetLabel} ({slot.displayLabel})</span> : placement === "inline" ? <span className="v2-answer-dropzone-label">{slot.displayLabel}</span> : null}
       <span className="v2-answer-dropzone-value">{(selectedOption?.label ?? value) || emptyLabel}</span>
-      {selectedOption?.content.length ? <span className="v2-answer-dropzone-content"><ContentNodes nodes={selectedOption.content} canvas={canvas} /></span> : null}
+      {selectedOption?.content.length && !optionContentDuplicatesLabel(selectedOption) ? <span className="v2-answer-dropzone-content"><ContentNodes nodes={selectedOption.content} canvas={canvas} /></span> : null}
     </button>
     {canvas.mode === "author" && canvas.onStructureAction && slot.hostType === "passage_paragraph" && paragraphOptions.length ? <label className="v2-answer-target-editor">
       <span>对应段落</span>
@@ -842,7 +851,9 @@ function AnswerOptionPool({
   const drag = useContext(AnswerDragContext);
   const used = new Set(response.slotIds.flatMap((slotId) => answers.answers[slotId] ?? []));
   return <section className="v2-answer-option-pool" data-option-pool-task={task.taskId} data-answer-drop-pool={response.responseGroupId} data-task-id={task.taskId} data-response-group-id={response.responseGroupId}>
-    <h3>Options</h3>
+    {task.optionBank?.title?.length && response.optionBankRef === task.optionBank.optionBankId
+      ? <div className="v2-option-bank-title"><ContentNodes nodes={task.optionBank.title} canvas={canvas} /></div>
+      : <h3>Options</h3>}
     <div className="v2-answer-option-list" data-option-list={canvas.mode === "author" ? "" : undefined}>
       {options.map((option, index) => {
         const disabled = !response.allowOptionReuse && used.has(option.label);
@@ -880,7 +891,7 @@ function AnswerOptionPool({
 }
 
 function isInlineCompletionTask(task: TaskGroupV2): boolean {
-  return ["sentence_completion", "summary_completion", "note_completion", "form_completion"].includes(task.taskType);
+  return ["sentence_completion", "summary_completion", "note_completion", "form_completion", "table_completion", "flowchart_completion"].includes(task.taskType);
 }
 
 function containsAnswerSlot(nodes: ContentNodeV2[] | undefined, slotIds?: Set<string>): boolean {
@@ -939,7 +950,7 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
   const listening = isListening(props.authoring);
   const passageSlots = useMemo(() => listening || props.comparisonPreview
     ? new Set<string>() : passageTargetSlotIds(props.authoring), [listening, props.comparisonPreview, props.authoring]);
-  const [selectedPart, setSelectedPart] = useState<number>(1);
+  const [partSelection, setSelectedPart] = useState<{ jobId: string; ordinal: number }>();
   // 音频绑定状态上提到画布：listeningPartViews 是底部导航（Part section 的音频标记）
   // 与 ListeningHeader（音频行）**同一份**数据源，两边不允许各拉各的。
   const [audioStatus, setAudioStatus] = useState<ListeningAudioStatus>();
@@ -965,9 +976,13 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
     return () => { cancelled = true; };
   }, [jobId, listening]);
   const listeningPartViews = useMemo(
-    () => (listening ? listeningParts(props.authoring, audioStatus?.bindings ?? []) : undefined),
-    [listening, props.authoring, audioStatus]
+    () => (listening ? listeningParts(props.authoring, audioStatus?.itemId === jobId ? audioStatus.bindings : []) : undefined),
+    [listening, props.authoring, audioStatus, jobId]
   );
+  const selectedPart = listeningPartViews?.find((part) => partSelection?.jobId === jobId && part.ordinal === partSelection.ordinal)?.ordinal
+    ?? listeningPartViews?.find((part) => part.taskIds.length)?.ordinal
+    ?? listeningPartViews?.[0]?.ordinal;
+  const selectPart = (ordinal: number) => setSelectedPart({ jobId, ordinal });
   const shownTaskIds = listening
     ? new Set(visibleTaskIds(runtime.taskGroups.map((task) => task.taskId), listeningPartViews ?? [], selectedPart))
     : undefined;
@@ -1334,9 +1349,15 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
               {inlineStimulusComplete ? null : unordered ? <fieldset className="v2-shared-selection" data-option-list={props.mode === "author" ? "" : undefined}><legend>Select {response.cardinality.exact || response.slotIds.length} options for {response.slotIds.map((slotId) => runtime.questionDisplayMap[slotId]).join(", ")}</legend>{options.map((option, optionIndex) => { const checked = response.slotIds.some((slotId) => (canvasAnswers[slotId] ?? []).includes(option.label)); return <label key={option.optionId} className={`v2-choice-item${checked ? " is-checked" : ""}`} {...optionRowProps(option)}><OptionDragHandle canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} options={options} index={optionIndex} /><input type="checkbox" value={option.label} checked={checked} disabled={props.locked || (!checked && unorderedSelected >= unorderedLimit)} onChange={(event) => { const selected = Array.from(new Set(response.slotIds.flatMap((slotId) => canvasAnswers[slotId] ?? []).filter((value) => value !== option.label))).slice(0, response.slotIds.length); if (event.target.checked) selected.push(option.label); response.slotIds.forEach((slotId, index) => setOption(slotId, selected[index] ?? "", Boolean(selected[index]), false, "unordered_set")); }} /><span><strong>{option.label}</strong>{optionContentDuplicatesLabel(option) ? null : <> <ContentNodes nodes={option.content} canvas={props} /></>}</span><OptionDeleteButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} option={option} count={options.length} /></label>; })}<div className="v2-slot-summary">{response.slotIds.map((slotId) => <span key={slotId} className="v2-slot-chip" data-question-id={slotId}>{runtime.questionDisplayMap[slotId]}: {(canvasAnswers[slotId] ?? []).join(", ") || "—"}</span>)}</div></fieldset> : <div className="v2-slot-list">{response.slotIds.map((slotId, index) => {
                 const slot = runtime.answerSlots[slotId];
                 if (!slot || passageSlots.has(slotId)) return null;
+                // A partially reconstructed form/table keeps its missing rows
+                // editable without duplicating blanks already in the stimulus.
+                if (isInlineCompletionTask(task as TaskGroupV2) && containsAnswerSlot(task.stimulus, new Set([slotId]))) return null;
                 const values = canvasAnswers[slotId] ?? [];
                 const textEntry = slot.interaction === "text" || response.kind === "text_entry";
                 const hostPromptNode = perSlot?.hostNodeBySlotId.get(slotId);
+                const numberOnlyPrompt = hostPromptNode?.type === "paragraph"
+                  && hostPromptNode.children.every((node) => node.type === "text")
+                  && instructionTextNodes([hostPromptNode]).map((node) => node.text).join("").trim() === runtime.questionDisplayMap[slotId];
                 const paragraphLabel = slot.hostType === "passage_paragraph" && slot.hostNodeId
                   ? paragraphLabelFor(props.authoring, slot.hostNodeId)
                   : undefined;
@@ -1349,7 +1370,7 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
                       : options.length
                         ? <div className={`v2-choice-options${isTfngOptionSet(options) ? " v2-tfng-options" : ""}`} data-option-list={props.mode === "author" ? "" : undefined}>{options.map((option, optionIndex) => <label key={`${slotId}-${option.optionId}`} className={`v2-choice-item${values.includes(option.label) ? " is-checked" : ""}`} {...optionRowProps(option)}><OptionDragHandle canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} options={options} index={optionIndex} /><input disabled={props.locked} type={slot.interaction === "checkbox" ? "checkbox" : "radio"} name={slotId} value={option.label} checked={values.includes(option.label)} onChange={(event) => setOption(slotId, option.label, event.target.checked, slot.interaction === "checkbox")} /><span><strong>{option.label}</strong>{optionContentDuplicatesLabel(option) ? null : <> <ContentNodes nodes={option.content} canvas={props} /></>}</span><OptionDeleteButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} option={option} count={options.length} /></label>)}</div>
                         : <input className="v2-text-answer" readOnly={props.locked} type="text" name={slotId} value={values[0] ?? ""} aria-label={`Answer ${runtime.questionDisplayMap[slotId]}`} onChange={(event) => setText(slotId, event.target.value)} />;
-                return <div key={slotId} className={`v2-slot-question${props.selectedId === slotId ? " is-selected" : ""}`} data-question-id={slotId} onClick={(event) => { if (props.mode === "author") { event.stopPropagation(); props.onSelect?.(slotId); } }}><div className="v2-slot-question-label"><span className="v2-slot-number">{runtime.questionDisplayMap[slotId]}</span>{hostPromptNode ? <span className="v2-slot-prompt" style={{ flex: 1, minWidth: 0 }}><ContentNodes nodes={[hostPromptNode]} canvas={props} /></span> : null}{slot.hostType === "passage_paragraph" ? <span className="v2-passage-target-reference">{paragraphLabel ? `Paragraph ${paragraphLabel}` : "Passage paragraph"}</span> : response.kind === "text_entry" || response.kind === "matching" ? <span>Response {index + 1}</span> : null}<QuestionDeleteButton canvas={props} slotId={slotId} displayNumber={runtime.questionDisplayMap[slotId] ?? slotId} count={response.slotIds.length} /></div>{answerControl}</div>;
+                return <div key={slotId} className={`v2-slot-question${listening && response.kind === "matching" && slot.interaction === "dragdrop" && hostPromptNode ? " is-matching-row" : ""}${props.selectedId === slotId ? " is-selected" : ""}`} data-question-id={slotId} onClick={(event) => { if (props.mode === "author") { event.stopPropagation(); props.onSelect?.(slotId); } }}><div className="v2-slot-question-label"><span className="v2-slot-number">{numberOnlyPrompt && hostPromptNode?.type === "paragraph" ? <ContentNodes nodes={hostPromptNode.children} canvas={props} /> : runtime.questionDisplayMap[slotId]}</span>{hostPromptNode && !numberOnlyPrompt ? <span className="v2-slot-prompt" style={{ flex: 1, minWidth: 0 }}><ContentNodes nodes={[hostPromptNode]} canvas={props} /></span> : null}{slot.hostType === "passage_paragraph" ? <span className="v2-passage-target-reference">{paragraphLabel ? `Paragraph ${paragraphLabel}` : "Passage paragraph"}</span> : !hostPromptNode && (response.kind === "text_entry" || response.kind === "matching") ? <span>Response {index + 1}</span> : null}<QuestionDeleteButton canvas={props} slotId={slotId} displayNumber={runtime.questionDisplayMap[slotId] ?? slotId} count={response.slotIds.length} /></div>{answerControl}</div>;
               })}{structureEditable(props) ? <QuestionAppendButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} /> : null}</div>}
               {!optionPoolRendered && (options.length || (props.mode === "author" && (response.kind === "choice" || response.kind === "matching"))) ? <OptionAddButton canvas={props} taskId={task.taskId} responseGroupId={response.responseGroupId} options={options} /> : null}
             </section>;
@@ -1363,7 +1384,7 @@ export function ExamCanvas(inputProps: ExamCanvasProps) {
       authoring={props.authoring}
       activeSlotId={props.mode === "author" ? props.selectedId : undefined}
       onSelectSlot={props.onSelect}
-      onSelectPart={setSelectedPart}
+      onSelectPart={selectPart}
     />}
   </div>
     </OptionDragContext.Provider>

@@ -1,0 +1,71 @@
+// Browser product canvas/editor using Rust-normalized prompt-template output.
+// Prepare: PDF2TEST_LISTENING_CANVAS_FIXTURE="$PWD/output/qa/listening-tasktypes-authoring.json" cargo test --manifest-path src-tauri/Cargo.toml --lib listening_response_templates_recover_variants_and_compile
+import fs from 'node:fs';import path from 'node:path';
+import{ensureVite,launchChrome,createPage,evaluate,navigate,screenshot,setViewport,waitFor,repoRoot}from'../lib/cdp.mjs';
+const artifact=path.join(repoRoot,'output/qa/listening-tasktypes-authoring.json');
+if(!fs.existsSync(artifact))throw Error('Prepare the Rust-normalized fixture first (see script header).');
+const vite=await ensureVite(),chrome=await launchChrome();let cdp;
+const out=path.join(repoRoot,'output/playwright/listening-tasktypes'),checks=[];
+const run=(fn,arg)=>evaluate(cdp,'('+fn.toString()+')('+JSON.stringify(arg)+')');
+const assert=(ok,message)=>{if(!ok)throw Error(message);checks.push(message);};
+const change=async(selector,value)=>{await run(({selector,value})=>{const el=document.querySelector(selector);Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));},{selector,value});};
+async function drag(from,to){
+ const points=await run(({from,to})=>{document.querySelector(from).scrollIntoView({block:'center'});const a=document.querySelector(from).getBoundingClientRect(),b=document.querySelector(to).getBoundingClientRect();return{a:{x:a.x+a.width/2,y:a.y+a.height/2},b:{x:b.x+b.width/2,y:b.y+b.height/2}};},{from,to});
+ await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...points.a});
+ await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',...points.a,button:'left',buttons:1,clickCount:1});
+ for(let i=1;i<=8;i++)await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:points.a.x+(points.b.x-points.a.x)*i/8,y:points.a.y+(points.b.y-points.a.y)*i/8,buttons:1});
+ await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',...points.b,button:'left',buttons:0,clickCount:1});
+}
+try{
+ ({cdp}=await createPage(chrome.port));await setViewport(cdp,{width:1440,height:960});
+ await navigate(cdp,'http://127.0.0.1:1420/scripts/e2e/fixtures/listening-tasktypes.html');
+ await waitFor('normalised template canvas',()=>run(()=>!!document.querySelector('input[name="q11"]')));
+ await run(()=>document.querySelector('[data-editor-id="short-prompt-13-t"]').click());
+ await waitFor('inline editor',()=>run(()=>!!document.querySelector('textarea[aria-label="编辑题目文字"]')));
+ await change('textarea[aria-label="编辑题目文字"]','Which room is available for evening study?');
+ await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await waitFor('edited stem committed',()=>run(()=>window.__fixtureDraft.taskGroups.find(t=>t.taskId==='g13').responseGroups[0].prompt[0].children[0].text.includes('evening study')));
+ assert(await run(()=>!document.querySelector('[data-question-id="q14"]').textContent.includes('evening study')),'editing one short-answer stem leaves the next question intact');
+ await run(()=>document.querySelector('[data-editor-id="blank-q11"]').closest('.v2-answer-slot-frame').querySelector('button[aria-label="在此答案位后插入答案位"]').click());
+ await waitFor('inserted blank',()=>run(()=>Object.keys(window.__fixtureDraft.answerSlots).length===11));
+ assert(await run(()=>Object.values(window.__fixtureDraft.answerSlots).find(slot=>slot.questionNumber===21)?.hostNodeId==='cell-q11'),'inserted table blank stays bound to its table cell');
+ await run(()=>document.querySelector('#undo-edit').click());
+ await waitFor('undo blank insertion',()=>run(()=>Object.keys(window.__fixtureDraft.answerSlots).length===10));
+ assert(await run(()=>document.querySelectorAll('input[name="q11"]').length===1),'undo restores one table blank');
+ await run(()=>document.querySelector('[data-editor-id="cell-q11"]').click());
+ await waitFor('cell inspector',()=>run(()=>!!document.querySelector('[aria-label="选中内容设置"]')));
+ assert(await run(()=>document.querySelector('[aria-label="选中内容设置"]').textContent.includes('单元格')),'table cell settings open from the rendered cell');
+ await run(()=>document.querySelector('[aria-label="关闭设置"]').click());
+ await run(()=>document.querySelector('[data-option-pool-task="g17"] button[aria-label="添加选项"]').click());
+ await waitFor('new map option',()=>run(()=>window.__fixtureDraft.taskGroups.find(t=>t.taskId==='g17').optionBank.options.length===4));
+ await run(()=>document.querySelector('[data-option-pool-task="g17"] button[aria-label="删除选项 D"]').click());
+ await waitFor('deleted map option',()=>run(()=>window.__fixtureDraft.taskGroups.find(t=>t.taskId==='g17').optionBank.options.length===3));
+ checks.push('map options can be added and removed in author mode');
+ await run(()=>document.querySelector('[data-group-id="g13"]').scrollIntoView({block:'start'}));await screenshot(cdp,path.join(out,'author-table-short-answer.png'));
+ await run(()=>document.querySelector('[data-editor-id="g17-page-figure"]').click());
+ await waitFor('source figure inspector',()=>run(()=>!!document.querySelector('.crop-grid input')));
+ await change('.crop-grid label:nth-child(4) input','0.31');
+ await waitFor('adjusted source crop',()=>run(()=>window.__fixtureDraft.taskGroups.find(t=>t.taskId==='g17').stimulus[0].crop[3]===0.31));
+ assert(await run(()=>window.__fixtureDraft.taskGroups.find(t=>t.taskId==='g19').stimulus[0].crop[3]===0.2),'adjusting the map crop leaves the other figure on the same PDF page intact');
+ await run(()=>document.querySelector('#toggle-mode').click());await waitFor('student',()=>run(()=>!!document.querySelector('.is-student')));
+ const shortText=await run(()=>document.querySelector('[data-question-id="q13"]').textContent);
+ assert(shortText.includes('evening study')&&!shortText.includes('Response'),'student preview uses the edited stem without redundant response labels: '+shortText);
+ for(const [id,value]of[['q11','nine'],['q13','study room'],['q15','desk'],['q19','valve']])await change(`input[name="${id}"]`,value);
+ assert(await run(()=>['q11','q13','q15','q19'].every(id=>document.querySelector(`input[name="${id}"]`).value.length>0)),'table, short-answer, sentence and diagram inputs accept student answers');
+ assert(await run(()=>document.querySelector('[data-question-id="q19"] .v2-slot-question-label').textContent==='19'),'numeric diagram labels appear once');
+ await drag('[data-option-pool-task="g16"] [data-option-label="B"]','[data-answer-drop-slot="q16"]');
+ await waitFor('word-bank drop',()=>run(()=>document.querySelector('[data-answer-drop-slot="q16"]').getAttribute('aria-pressed')==='true'));
+ await drag('[data-option-pool-task="g17"] [data-option-label="A"]','[data-answer-drop-slot="q17"]');
+ await waitFor('map letter drop',()=>run(()=>document.querySelector('[data-answer-drop-slot="q17"]').getAttribute('aria-pressed')==='true'));
+ assert(await run(()=>document.querySelector('[data-answer-drop-slot="q17"]').textContent==='A'),'map drop renders the selected letter once');
+ assert(await run(()=>document.querySelector('[data-option-pool-task="g17"] [data-option-label="A"]').disabled),'map letter reuse follows the task rule');
+ assert(await run(()=>Object.values(window.__fixtureDraft.answerKey).every(answer=>answer.kind==='unresolved')),'student answers do not change the author answer key');
+ await run(()=>document.querySelector('[data-group-id="g17"]').scrollIntoView({block:'start'}));await waitFor('source map',()=>run(()=>document.querySelector('[data-editor-id="g17-page-figure"] img')?.complete));
+ assert(await run(()=>{const img=document.querySelector('[data-editor-id="g17-page-figure"] img');const frame=img.parentElement.getBoundingClientRect();const crop=window.__fixtureDraft.taskGroups.find(t=>t.taskId==='g17').stimulus[0].crop;return img.src.startsWith('data:image/png;base64,')&&img.naturalWidth>0&&Math.abs(frame.height-frame.width*img.naturalHeight*crop[3]/(img.naturalWidth*crop[2]))<2;}),'student map uses the source PDF pixels and the original crop aspect ratio');
+ assert(await run(()=>{const row=document.querySelector('[data-question-id="q17"]');const label=row.querySelector('.v2-slot-question-label').getBoundingClientRect(),drop=row.querySelector('[data-answer-drop-slot]').getBoundingClientRect();return drop.x>=label.right-1&&Math.abs((label.y+label.height/2)-(drop.y+drop.height/2))<3;}),'map question stem and drop target align on one row');
+ await screenshot(cdp,path.join(out,'student-map-word-bank.png'));await setViewport(cdp,{width:900,height:700});await screenshot(cdp,path.join(out,'student-map-compact.png'));
+ assert(await run(()=>document.documentElement.scrollWidth<=window.innerWidth),'compact view has no page-level horizontal overflow');
+ fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({status:'passed',evidence:'Rust-normalized synthetic prompt template → real Chrome ExamCanvas/editor/patches/student preview. Media IPC replays the product resolver response for a synthetic uploaded PDF; no Tauri persistence/live AI/NAS/external student runtime acceptance.',checks},null,2));
+ console.log(JSON.stringify({status:'passed',checks,out}));
+}catch(error){console.error(await run(()=>({stem:window.__fixtureDraft?.taskGroups.find(t=>t.taskId==='g13').responseGroups[0].prompt[0].children[0].text,history:window.__fixtureHistory?.map(p=>p?.op),editing:document.querySelector('textarea')?.value})));throw error;}finally{cdp?.close();chrome.close();vite.close();}

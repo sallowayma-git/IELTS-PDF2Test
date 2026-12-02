@@ -137,10 +137,10 @@ describe("listening nav model", () => {
     expect(model.sections[0].active).toBe(true);
   });
 
-  it("mirrors visibleTaskIds for parts without a task mapping (all groups show)", () => {
+  it("does not duplicate mapped questions into an empty part", () => {
     const model = buildQuestionNavModel({ ...input(), selectedPart: 3 });
-    expect(model.sections[2].questions.map((question) => question.slotId)).toEqual(["q1", "q2", "q3"]);
-    expect(model.sections[2].status).toBe("0 of 3");
+    expect(model.sections[2].questions).toEqual([]);
+    expect(model.sections[2].status).toBe("0 of 0");
   });
 
   it("keeps every part switchable when no part maps tasks (all groups show)", () => {

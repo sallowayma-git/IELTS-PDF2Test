@@ -26,7 +26,7 @@ use crate::{
     },
     main_source_file,
     parser::{
-        extract_pdf_images_for_vision, image_count_from_extraction, missing_source_document_ir,
+        image_count_from_extraction, missing_source_document_ir,
         parse_source_document, vision_transcription_document_ir,
     },
     pdf_facts_shadow::{
@@ -800,13 +800,21 @@ pub(crate) fn main_pdf_vision_extraction(
     root: &Path,
     job: &ImportJob,
 ) -> CommandResult<(Value, PathBuf)> {
+    main_question_pdf_images(root, job, false)
+}
+
+pub(crate) fn main_question_pdf_images(
+    root: &Path,
+    job: &ImportJob,
+    listening: bool,
+) -> CommandResult<(Value, PathBuf)> {
     let (_source, upload_path) = main_pdf_upload_path(root, job)?;
     let dir = job_dir(root, &job.job_id);
     let cache_dir = dir.join("cache").join("vision");
     let extraction_path = cache_dir.join("pdf-images.json");
     let asset_dir = cache_dir.join("assets");
     let extraction =
-        extract_pdf_images_for_vision(&job.job_id, &upload_path, &extraction_path, &asset_dir)?;
+        crate::parser::extract_question_pdf_images(&job.job_id, &upload_path, &extraction_path, &asset_dir, listening)?;
     Ok((extraction, asset_dir))
 }
 

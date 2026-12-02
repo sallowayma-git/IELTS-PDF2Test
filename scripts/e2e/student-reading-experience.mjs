@@ -45,7 +45,7 @@ try {
   await screenshot(cdp,path.join(out,'student-zoom-highlight.png'));
   await run(()=>document.querySelector('.hl').click());
   await waitFor('remove toolbar',()=>run(()=>!!document.querySelector('.student-highlight-toolbar')));
-  await run(()=>[...document.querySelectorAll('.student-highlight-toolbar button')].find((button)=>button.textContent==='Remove highlight').click());
+  await run(()=>document.querySelector('.student-highlight-toolbar button[aria-label="Remove highlight"]').click());
   assert(await run(()=>document.querySelectorAll('.hl').length)===1,'remove must unwrap one pane highlight');
   fs.mkdirSync(out,{recursive:true});
   fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({evidence:'browser component/CSS, not Tauri',results,highlightBothPanes:true,answerControl:true},null,2));

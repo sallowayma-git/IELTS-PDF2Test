@@ -72,6 +72,23 @@ describe("listening workspace", () => {
     ]);
   });
 
+  it("preserves printed part identity for partial practice and binds the matching audio", () => {
+    const authoring = draft({ listening: { parts: [
+      { partId: "part-3", displayLabel: "SECTION 3", taskIds: ["g3"] },
+      { partId: "part-4", displayLabel: "SECTION 4", taskIds: ["g4"] }
+    ] } as never });
+    const parts = listeningParts(authoring, [binding(3), binding(4)]);
+    expect(parts.map(part => [part.ordinal, part.label, part.audio?.partOrdinal])).toEqual([
+      [3, "SECTION 3", 3], [4, "SECTION 4", 4]
+    ]);
+    expect(visibleTaskIds(["g3", "g4"], parts, 3)).toEqual(["g3"]);
+  });
+
+  it("keeps an audio-only part empty once recognised parts map their tasks", () => {
+    const parts = listeningParts(draft({ listening: { parts: [{ partId: "part-3", taskIds: ["g3"] }] } as never }), [binding(4)]);
+    expect(visibleTaskIds(["g3"], parts, 4)).toEqual([]);
+  });
+
   it("filters task groups by the selected part only when the part maps groups", () => {
     const groups = ["g1", "g2", "g3"];
     const parts = listeningParts(

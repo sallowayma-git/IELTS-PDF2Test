@@ -2457,8 +2457,18 @@ pub(crate) fn extract_pdf_images_for_vision(
     output_path: &Path,
     asset_dir: &Path,
 ) -> CommandResult<Value> {
+    extract_question_pdf_images(job_id, input_path, output_path, asset_dir, false)
+}
+
+pub(crate) fn extract_question_pdf_images(
+    job_id: &str,
+    input_path: &Path,
+    output_path: &Path,
+    asset_dir: &Path,
+    listening: bool,
+) -> CommandResult<Value> {
     let staging_path = staging_extraction_path(output_path);
-    let result = extract_pdf_images_for_vision_into(job_id, input_path, &staging_path, asset_dir);
+    let result = extract_pdf_images_for_vision_into(job_id, input_path, &staging_path, asset_dir, listening);
     match result {
         Ok(extraction) if image_count_from_extraction(&extraction) > 0 => {
             // staging 里的就是最终产物：同目录 rename 是原子替换；失败再兜底重写。
@@ -2547,7 +2557,21 @@ fn extract_pdf_images_for_vision_into(
     input_path: &Path,
     output_path: &Path,
     asset_dir: &Path,
+    listening: bool,
 ) -> CommandResult<Value> {
+    let render = |mut warnings: Vec<String>| {
+        if listening && cfg!(target_os = "macos") && pdf_renderer_setting() == "auto" {
+            // The system sips fallback only renders page one. A listening map
+            // commonly appears several pages after the cover.
+            match crate::pdf_geometry::render_pdf_pages_with_pdfium(
+                job_id, input_path, output_path, asset_dir, warnings.clone(),
+            ) {
+                Ok(rendered) => return Ok(rendered),
+                Err(e) => warnings.push(format!("Listening PDFium rendering unavailable: {e}")),
+            }
+        }
+        render_pdf_pages_with_adapter(job_id, input_path, output_path, asset_dir, warnings)
+    };
     match extract_pdf_images_with_python_sidecar(job_id, input_path, output_path, asset_dir) {
         Ok(extraction) => {
             let warnings = extraction
@@ -2558,13 +2582,7 @@ fn extract_pdf_images_for_vision_into(
                 .filter_map(Value::as_str)
                 .map(ToString::to_string)
                 .collect::<Vec<_>>();
-            match render_pdf_pages_with_adapter(
-                job_id,
-                input_path,
-                output_path,
-                asset_dir,
-                warnings,
-            ) {
+            match render(warnings) {
                 Ok(rendered) => {
                     let merged = merge_rendered_page_images(&extraction, &rendered);
                     write_json(output_path, &merged)?;
@@ -2584,26 +2602,13 @@ fn extract_pdf_images_for_vision_into(
                         .filter_map(Value::as_str)
                         .map(ToString::to_string)
                         .collect::<Vec<_>>();
-                    render_pdf_pages_with_adapter(
-                        job_id,
-                        input_path,
-                        output_path,
-                        asset_dir,
-                        warnings,
-                    )
+                    render(warnings)
                 }
             }
         }
-        Err(error) => render_pdf_pages_with_adapter(
-            job_id,
-            input_path,
-            output_path,
-            asset_dir,
-            vec![format!(
-                "python PDF image extraction failed; used platform PDF renderer fallback: {}",
-                error
-            )],
-        ),
+        Err(error) => render(vec![format!(
+            "python PDF image extraction failed; used platform PDF renderer fallback: {error}"
+        )]),
     }
 }
 

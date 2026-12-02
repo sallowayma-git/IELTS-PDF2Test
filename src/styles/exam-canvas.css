@@ -177,6 +177,23 @@
 .exam-canvas-v2 .v2-slot-number { font-weight: 700; color: var(--paper-ink, #111); }
 .exam-canvas-v2 .v2-slot-label { font-weight: 700; color: var(--paper-ink, #111); }
 
+/* Listening matching/map rows keep each place name beside its drop target. */
+.exam-canvas-v2.is-listening .v2-slot-question.is-matching-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 260px);
+  align-items: center;
+  gap: 12px;
+  max-width: 800px;
+}
+.exam-canvas-v2.is-listening .is-matching-row > .v2-slot-question-label,
+.exam-canvas-v2.is-listening .is-matching-row .v2-paragraph,
+.exam-canvas-v2.is-listening .is-matching-row > .v2-answer-dropzone-wrap { margin-bottom: 0; }
+.exam-canvas-v2.is-listening .is-matching-row > .v2-answer-dropzone-wrap,
+.exam-canvas-v2.is-listening .is-matching-row .v2-answer-dropzone { width: 100%; box-sizing: border-box; }
+@media (max-width: 600px) {
+  .exam-canvas-v2.is-listening .v2-slot-question.is-matching-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
 /* ---------------- 文本输入（基准 input.blank：1px #858585 直角框） ---------------- */
 .exam-canvas-v2 .v2-text-answer {
   width: min(100%, 320px);
@@ -223,6 +240,7 @@
 
 /* 拖放题共用可拖选项池；投放框依照原段落、题行或摘要内容的位置渲染。 */
 .exam-canvas-v2 .v2-answer-option-pool { min-width: 0; margin: 14px 0 18px; }
+.exam-canvas-v2 .v2-answer-option-pool > .v2-option-bank-title,
 .exam-canvas-v2 .v2-answer-option-pool > h3 { margin: 0 0 8px; font-size: 0.95em; }
 .exam-canvas-v2 .v2-answer-option-list { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
 .exam-canvas-v2 .v2-answer-option {

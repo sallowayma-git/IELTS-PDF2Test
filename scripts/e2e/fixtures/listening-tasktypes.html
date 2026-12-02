@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="UTF-8"><title>Listening task types</title><style>body{margin:0;font:16px Arial,sans-serif}.test-controls{padding:8px;display:flex;gap:8px}.exam-canvas-v2{height:calc(100vh - 44px);position:relative}.workspace-selection{position:fixed;right:18px;top:85px;background:#fff;border:1px solid #aaa;padding:12px;z-index:40;max-width:300px}</style></head><body><div id="root"></div><script type="module">
+import React from 'react';import{createRoot}from'react-dom/client';
+import{ExamCanvas}from'/src/exam-canvas/ExamCanvas.tsx';
+import{SelectionInspector}from'/src/features/editor/SelectionInspector.tsx';
+import{compileStructureAction}from'/src/exam-canvas/structureActions.ts';
+import{applyAuthoringV2Patches,locateContentNode,inverseAuthoringPatch}from'/src/services/authoringV2Patches.ts';
+import source from '/output/qa/listening-tasktypes-authoring.json';
+import preview from '/output/qa/listening-tasktypes-authoring.preview.json';
+import '/src/styles/ielts-paper.css';import '/src/styles/exam-canvas.css';
+// Only the media lookup is a fixture stub; normalization output, canvas,
+// text editing, structure patches and inspector below use production code.
+window.__TAURI_INTERNALS__={invoke:async(name,args)=>{
+ if(name==='get_listening_audio')return{itemId:source.jobId,bindings:[],audioReady:false,blockers:[]};
+ if(name==='resolve_authoring_asset_preview' && args.assetId===preview.assetId)return preview;
+ throw Error('Unexpected fixture IPC: '+name);
+}};
+const initial=structuredClone(source);
+const map=initial.taskGroups.find(task=>task.taskId==='g17');
+map.optionBank.title=[{type:'text',id:'map-bank-title',text:'Locations',sourceAnchors:[],provenanceStatus:'source'}];
+function App(){
+ const[draft,setDraft]=React.useState(initial),[mode,setMode]=React.useState('author'),[selected,setSelected]=React.useState(),[history,setHistory]=React.useState([]);
+ window.__fixtureDraft=draft;window.__fixtureHistory=history;
+ const patch=(p)=>{if(!p)return;setHistory(h=>[...h,inverseAuthoringPatch(draft,p)]);setDraft(applyAuthoringV2Patches(draft,[p]));};
+ const text=({nodeId,expectedText,text})=>{const node=locateContentNode(draft,nodeId)?.node;if(node?.text!==expectedText)throw Error('stale text');patch({op:'replaceText',nodeId,from:0,to:Array.from(expectedText).length,text});};
+ return React.createElement(React.Fragment,null,
+ React.createElement('header',{className:'test-controls'},React.createElement('button',{id:'toggle-mode',onClick:()=>{setMode(mode==='author'?'student':'author');setSelected(undefined);}},mode==='author'?'Student preview':'Author'),React.createElement('button',{id:'undo-edit',disabled:!history.length,onClick:()=>{setDraft(applyAuthoringV2Patches(draft,[history.at(-1)]));setHistory(history.slice(0,-1));}},'Undo')),
+ React.createElement(ExamCanvas,{key:mode,authoring:draft,mode,onSelect:setSelected,onTextCommand:text,onAnswerChange:(slotId,value)=>patch({op:'setAnswer',slotId,value}),onStructureAction:(action)=>patch(compileStructureAction(draft,action))}),
+ mode==='author'&&React.createElement(SelectionInspector,{draft,selectedId:selected,onPatch:patch,onClose:()=>setSelected(undefined)}));
+}
+createRoot(document.getElementById('root')).render(React.createElement(App));
+</script></body></html>

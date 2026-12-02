@@ -205,26 +205,6 @@
     "groupGranularity": "task_group",
     "hostPlacement": "inline_stimulus",
     "hostTypes": [
-      "paragraph",
-      "prompt"
-    ],
-    "interaction": "dragdrop",
-    "optionAlphabet": "letters",
-    "optionReuseDefault": false,
-    "optionReusePolicy": "never",
-    "optionSource": "option_bank",
-    "presentation": "inline_dropzone",
-    "responseKind": "matching",
-    "taskType": "summary_completion",
-    "variant": "word_bank"
-  },
-  {
-    "assignment": "per_slot",
-    "exampleSlotPolicy": "no_answer_control",
-    "fixedOptionLabels": [],
-    "groupGranularity": "task_group",
-    "hostPlacement": "inline_stimulus",
-    "hostTypes": [
       "prompt",
       "paragraph"
     ],
@@ -355,6 +335,145 @@
     "responseKind": "text_entry",
     "taskType": "plan_map_label_completion",
     "variant": "default"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "inline_stimulus",
+    "hostTypes": [
+      "paragraph",
+      "prompt"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "inline_dropzone",
+    "responseKind": "matching",
+    "taskType": "summary_completion",
+    "variant": "word_bank"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "inline_stimulus",
+    "hostTypes": [
+      "paragraph",
+      "prompt"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "inline_dropzone",
+    "responseKind": "matching",
+    "taskType": "note_completion",
+    "variant": "word_bank"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "inline_stimulus",
+    "hostTypes": [
+      "paragraph",
+      "prompt"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "inline_dropzone",
+    "responseKind": "matching",
+    "taskType": "sentence_completion",
+    "variant": "word_bank"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "flow_step",
+    "hostTypes": [
+      "flow_step",
+      "paragraph"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "inline_dropzone",
+    "responseKind": "matching",
+    "taskType": "flowchart_completion",
+    "variant": "word_bank"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "table_cell",
+    "hostTypes": [
+      "table_cell"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "inline_dropzone",
+    "responseKind": "matching",
+    "taskType": "table_completion",
+    "variant": "word_bank"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "table_cell",
+    "hostTypes": [
+      "table_cell",
+      "paragraph",
+      "prompt"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "inline_dropzone",
+    "responseKind": "matching",
+    "taskType": "form_completion",
+    "variant": "word_bank"
+  },
+  {
+    "assignment": "per_slot",
+    "exampleSlotPolicy": "no_answer_control",
+    "fixedOptionLabels": [],
+    "groupGranularity": "task_group",
+    "hostPlacement": "question_row",
+    "hostTypes": [
+      "prompt"
+    ],
+    "interaction": "dragdrop",
+    "optionAlphabet": "letters",
+    "optionReuseDefault": false,
+    "optionReusePolicy": "never",
+    "optionSource": "option_bank",
+    "presentation": "row_dropzone",
+    "responseKind": "matching",
+    "taskType": "diagram_label_completion",
+    "variant": "letters"
   },
   {
     "assignment": "per_slot",

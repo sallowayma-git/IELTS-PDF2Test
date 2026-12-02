@@ -100,7 +100,7 @@ export function compileStructureAction(current: IeltsAuthoringIRV2, action: Exam
     return { op: "insertAnswerSlot", taskId: task.taskId, responseGroupId: group.responseGroupId,
       target: location.target, parentId: location.parentId, index: location.index + 1, slotIndex: group.slotIds.indexOf(existing.slotId) + 1,
       node: { ...location.node, id: `slot-${stamp}`, slotId, displayLabel: String(questionNumber), sourceAnchors: [], provenanceStatus: "manual" },
-      slot: { ...existing, slotId, questionNumber, displayLabel: String(questionNumber), hostNodeId: location.parentId ?? existing.hostNodeId,
+      slot: { ...existing, slotId, questionNumber, displayLabel: String(questionNumber), hostNodeId: existing.hostNodeId ?? location.parentId,
         sourceAnchors: [], provenanceStatus: "manual", confidence: 1 }, value: { kind: "unresolved" }, expression: expression([...numbers, questionNumber]) };
   }
   if (action.type === "answer-slot.host.set") {

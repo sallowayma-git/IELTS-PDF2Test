@@ -68,17 +68,11 @@ export interface TaskPresentationRule {
 export const TASK_PRESENTATION_RULES = rulesJson as readonly TaskPresentationRule[];
 
 export function ruleFor(taskType: TaskTypeV2, hasOptionBank: boolean): TaskPresentationRule {
-  const variant: TaskPresentationVariant =
-    hasOptionBank && taskType === "summary_completion"
-      ? "word_bank"
-      : hasOptionBank && taskType === "plan_map_label_completion"
-        ? "letters"
-        : "default";
-  const rule = TASK_PRESENTATION_RULES.find(
-    (candidate) => candidate.taskType === taskType && candidate.variant === variant,
-  );
+  const variants = TASK_PRESENTATION_RULES.filter(candidate => candidate.taskType === taskType);
+  const rule = (hasOptionBank && variants.find(candidate => candidate.variant !== "default"))
+    || variants.find(candidate => candidate.variant === "default");
   if (!rule) {
-    throw new Error(`task presentation rule missing: ${taskType}/${variant}`);
+    throw new Error(`task presentation rule missing: ${taskType}`);
   }
   return rule;
 }

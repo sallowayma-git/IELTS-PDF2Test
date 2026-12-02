@@ -1,0 +1,1592 @@
+{
+  "meta": {
+    "title": "Listening practice",
+    "language": "en"
+  },
+  "parts": [
+    {
+      "partId": "part-1",
+      "displayLabel": "PART 1",
+      "taskIds": [
+        "g1",
+        "g2",
+        "g4",
+        "g5",
+        "g6"
+      ],
+      "expectedQuestionNumbers": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "partId": "part-2",
+      "displayLabel": "PART 2",
+      "taskIds": [
+        "g7",
+        "g8",
+        "g9",
+        "g10",
+        "g11",
+        "g12"
+      ],
+      "expectedQuestionNumbers": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    {
+      "partId": "part-3",
+      "displayLabel": "PART 3",
+      "taskIds": [
+        "g13",
+        "g14",
+        "g15",
+        "g16",
+        "g17",
+        "g18"
+      ],
+      "expectedQuestionNumbers": [
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ]
+    },
+    {
+      "partId": "part-4",
+      "displayLabel": "PART 4",
+      "taskIds": [
+        "g19",
+        "g20",
+        "g21",
+        "g22"
+      ],
+      "expectedQuestionNumbers": [
+        19,
+        20,
+        21,
+        22
+      ]
+    }
+  ],
+  "taskGroups": [
+    {
+      "taskId": "g1",
+      "taskType": "single_choice",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 1 Choose the correct letter, A, B or C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g1-rg",
+          "slotIds": [
+            "q1"
+          ],
+          "options": [
+            {
+              "optionId": "g1-A",
+              "label": "A",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Monday"
+                }
+              ]
+            },
+            {
+              "optionId": "g1-B",
+              "label": "B",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Wednesday"
+                }
+              ]
+            },
+            {
+              "optionId": "g1-C",
+              "label": "C",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Friday"
+                }
+              ]
+            }
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "When does the centre open?"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g2",
+      "taskType": "multiple_choice",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Questions 2-3 Choose TWO letters, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g2-rg",
+          "slotIds": [
+            "q2",
+            "q3"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Which days offer late entry?"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g2-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g2-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "Monday"
+              }
+            ]
+          },
+          {
+            "optionId": "g2-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "Wednesday"
+              }
+            ]
+          },
+          {
+            "optionId": "g2-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "Friday"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "g4",
+      "taskType": "matching_features",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 4 Match each visitor to a guide, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g4-rg",
+          "slotIds": [
+            "q4"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "First visitor"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g4-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g4-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "Monday"
+              }
+            ]
+          },
+          {
+            "optionId": "g4-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "Wednesday"
+              }
+            ]
+          },
+          {
+            "optionId": "g4-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "Friday"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "g5",
+      "taskType": "classification",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 5 Classify each course by category, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g5-rg",
+          "slotIds": [
+            "q5"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Studio timetable"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g5-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g5-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "Monday"
+              }
+            ]
+          },
+          {
+            "optionId": "g5-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "Wednesday"
+              }
+            ]
+          },
+          {
+            "optionId": "g5-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "Friday"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "g6",
+      "taskType": "short_answer",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 6 Answer the question. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g6-rg",
+          "slotIds": [
+            "q6"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Who leads the tour?"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g7",
+      "taskType": "form_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 7 Complete the form below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g7-rg",
+          "slotIds": [
+            "q7"
+          ]
+        }
+      ],
+      "stimulus": [
+        {
+          "type": "table",
+          "rows": [
+            {
+              "type": "table_row",
+              "cells": [
+                {
+                  "type": "table_cell",
+                  "rowSpan": 1,
+                  "colSpan": 1,
+                  "children": [
+                    {
+                      "type": "paragraph",
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Arrival time "
+                        },
+                        {
+                          "type": "answer_slot",
+                          "slotId": "q7",
+                          "displayLabel": "7",
+                          "inline": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g8",
+      "taskType": "note_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 8 Complete the notes below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g8-rg",
+          "slotIds": [
+            "q8"
+          ]
+        }
+      ],
+      "stimulus": [
+        {
+          "type": "bullet_list",
+          "items": [
+            {
+              "type": "list_item",
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "Workshop topic "
+                    },
+                    {
+                      "type": "answer_slot",
+                      "slotId": "q8",
+                      "displayLabel": "8",
+                      "inline": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g9",
+      "taskType": "table_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 9 Complete the table below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g9-rg",
+          "slotIds": [
+            "q9"
+          ]
+        }
+      ],
+      "stimulus": [
+        {
+          "type": "table",
+          "rows": [
+            {
+              "type": "table_row",
+              "cells": [
+                {
+                  "type": "table_cell",
+                  "rowSpan": 1,
+                  "colSpan": 1,
+                  "children": [
+                    {
+                      "type": "paragraph",
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Ticket price "
+                        },
+                        {
+                          "type": "answer_slot",
+                          "slotId": "q9",
+                          "displayLabel": "9",
+                          "inline": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g10",
+      "taskType": "flowchart_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 10 Complete the flow-chart below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g10-rg",
+          "slotIds": [
+            "q10"
+          ]
+        }
+      ],
+      "stimulus": [
+        {
+          "type": "flowchart",
+          "steps": [
+            {
+              "type": "flow_step",
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "Final stage "
+                    },
+                    {
+                      "type": "answer_slot",
+                      "slotId": "q10",
+                      "displayLabel": "10",
+                      "inline": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g11",
+      "taskType": "sentence_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 11 Complete the sentences below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g11-rg",
+          "slotIds": [
+            "q11"
+          ]
+        }
+      ],
+      "stimulus": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "The trail ends at the "
+            },
+            {
+              "type": "answer_slot",
+              "slotId": "q11",
+              "displayLabel": "11",
+              "inline": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g12",
+      "taskType": "summary_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 12 Complete the summary below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g12-rg",
+          "slotIds": [
+            "q12"
+          ]
+        }
+      ],
+      "stimulus": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "The group meets at the "
+            },
+            {
+              "type": "answer_slot",
+              "slotId": "q12",
+              "displayLabel": "12",
+              "inline": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g13",
+      "taskType": "form_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 13 Complete the form below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g13-rg",
+          "slotIds": [
+            "q13"
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g13-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g13-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "north"
+              }
+            ]
+          },
+          {
+            "optionId": "g13-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "centre"
+              }
+            ]
+          },
+          {
+            "optionId": "g13-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "south"
+              }
+            ]
+          }
+        ]
+      },
+      "stimulus": [
+        {
+          "type": "table",
+          "rows": [
+            {
+              "type": "table_row",
+              "cells": [
+                {
+                  "type": "table_cell",
+                  "rowSpan": 1,
+                  "colSpan": 1,
+                  "children": [
+                    {
+                      "type": "paragraph",
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Arrival time "
+                        },
+                        {
+                          "type": "answer_slot",
+                          "slotId": "q13",
+                          "displayLabel": "13",
+                          "inline": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g14",
+      "taskType": "note_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 14 Complete the notes below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g14-rg",
+          "slotIds": [
+            "q14"
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g14-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g14-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "north"
+              }
+            ]
+          },
+          {
+            "optionId": "g14-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "centre"
+              }
+            ]
+          },
+          {
+            "optionId": "g14-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "south"
+              }
+            ]
+          }
+        ]
+      },
+      "stimulus": [
+        {
+          "type": "bullet_list",
+          "items": [
+            {
+              "type": "list_item",
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "Workshop topic "
+                    },
+                    {
+                      "type": "answer_slot",
+                      "slotId": "q14",
+                      "displayLabel": "14",
+                      "inline": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g15",
+      "taskType": "table_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 15 Complete the table below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g15-rg",
+          "slotIds": [
+            "q15"
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g15-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g15-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "north"
+              }
+            ]
+          },
+          {
+            "optionId": "g15-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "centre"
+              }
+            ]
+          },
+          {
+            "optionId": "g15-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "south"
+              }
+            ]
+          }
+        ]
+      },
+      "stimulus": [
+        {
+          "type": "table",
+          "rows": [
+            {
+              "type": "table_row",
+              "cells": [
+                {
+                  "type": "table_cell",
+                  "rowSpan": 1,
+                  "colSpan": 1,
+                  "children": [
+                    {
+                      "type": "paragraph",
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Ticket price "
+                        },
+                        {
+                          "type": "answer_slot",
+                          "slotId": "q15",
+                          "displayLabel": "15",
+                          "inline": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g16",
+      "taskType": "flowchart_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 16 Complete the flow-chart below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g16-rg",
+          "slotIds": [
+            "q16"
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g16-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g16-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "north"
+              }
+            ]
+          },
+          {
+            "optionId": "g16-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "centre"
+              }
+            ]
+          },
+          {
+            "optionId": "g16-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "south"
+              }
+            ]
+          }
+        ]
+      },
+      "stimulus": [
+        {
+          "type": "flowchart",
+          "steps": [
+            {
+              "type": "flow_step",
+              "children": [
+                {
+                  "type": "paragraph",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "Final stage "
+                    },
+                    {
+                      "type": "answer_slot",
+                      "slotId": "q16",
+                      "displayLabel": "16",
+                      "inline": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g17",
+      "taskType": "sentence_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 17 Complete the sentences below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g17-rg",
+          "slotIds": [
+            "q17"
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g17-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g17-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "north"
+              }
+            ]
+          },
+          {
+            "optionId": "g17-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "centre"
+              }
+            ]
+          },
+          {
+            "optionId": "g17-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "south"
+              }
+            ]
+          }
+        ]
+      },
+      "stimulus": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "The trail ends at the "
+            },
+            {
+              "type": "answer_slot",
+              "slotId": "q17",
+              "displayLabel": "17",
+              "inline": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g18",
+      "taskType": "summary_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 18 Complete the summary below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g18-rg",
+          "slotIds": [
+            "q18"
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g18-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g18-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "north"
+              }
+            ]
+          },
+          {
+            "optionId": "g18-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "centre"
+              }
+            ]
+          },
+          {
+            "optionId": "g18-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "south"
+              }
+            ]
+          }
+        ]
+      },
+      "stimulus": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "The group meets at the "
+            },
+            {
+              "type": "answer_slot",
+              "slotId": "q18",
+              "displayLabel": "18",
+              "inline": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "taskId": "g19",
+      "taskType": "plan_map_label_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 19 Label the map below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g19-rg",
+          "slotIds": [
+            "q19"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "19"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sourceVisual": {
+        "page": 4,
+        "crop": [
+          0.07,
+          0.12907,
+          0.74,
+          0.1
+        ]
+      }
+    },
+    {
+      "taskId": "g20",
+      "taskType": "plan_map_label_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 20 Label the map below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g20-rg",
+          "slotIds": [
+            "q20"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Reception"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g20-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g20-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "A"
+              }
+            ]
+          },
+          {
+            "optionId": "g20-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "B"
+              }
+            ]
+          },
+          {
+            "optionId": "g20-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "C"
+              }
+            ]
+          }
+        ]
+      },
+      "sourceVisual": {
+        "page": 4,
+        "crop": [
+          0.07,
+          0.33605,
+          0.74,
+          0.1
+        ]
+      }
+    },
+    {
+      "taskId": "g21",
+      "taskType": "diagram_label_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 21 Label the diagram below. Write ONE WORD ONLY."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g21-rg",
+          "slotIds": [
+            "q21"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "21"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sourceVisual": {
+        "page": 4,
+        "crop": [
+          0.07,
+          0.54302,
+          0.74,
+          0.1
+        ]
+      }
+    },
+    {
+      "taskId": "g22",
+      "taskType": "diagram_label_completion",
+      "instructions": [
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "type": "text",
+              "text": "Question 22 Label the diagram below. Choose from the list, A-C."
+            }
+          ]
+        }
+      ],
+      "responseGroups": [
+        {
+          "responseGroupId": "g22-rg",
+          "slotIds": [
+            "q22"
+          ],
+          "prompt": [
+            {
+              "type": "paragraph",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Reception"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "optionBank": {
+        "optionBankId": "g22-bank",
+        "scope": "task_group",
+        "allowReuse": false,
+        "options": [
+          {
+            "optionId": "g22-A",
+            "label": "A",
+            "content": [
+              {
+                "type": "text",
+                "text": "A"
+              }
+            ]
+          },
+          {
+            "optionId": "g22-B",
+            "label": "B",
+            "content": [
+              {
+                "type": "text",
+                "text": "B"
+              }
+            ]
+          },
+          {
+            "optionId": "g22-C",
+            "label": "C",
+            "content": [
+              {
+                "type": "text",
+                "text": "C"
+              }
+            ]
+          }
+        ]
+      },
+      "sourceVisual": {
+        "page": 4,
+        "crop": [
+          0.07,
+          0.75,
+          0.74,
+          0.1
+        ]
+      }
+    }
+  ],
+  "answerSlots": {
+    "q1": {
+      "questionNumber": 1
+    },
+    "q2": {
+      "questionNumber": 2
+    },
+    "q3": {
+      "questionNumber": 3
+    },
+    "q4": {
+      "questionNumber": 4
+    },
+    "q5": {
+      "questionNumber": 5
+    },
+    "q6": {
+      "questionNumber": 6
+    },
+    "q7": {
+      "questionNumber": 7
+    },
+    "q8": {
+      "questionNumber": 8
+    },
+    "q9": {
+      "questionNumber": 9
+    },
+    "q10": {
+      "questionNumber": 10
+    },
+    "q11": {
+      "questionNumber": 11
+    },
+    "q12": {
+      "questionNumber": 12
+    },
+    "q13": {
+      "questionNumber": 13
+    },
+    "q14": {
+      "questionNumber": 14
+    },
+    "q15": {
+      "questionNumber": 15
+    },
+    "q16": {
+      "questionNumber": 16
+    },
+    "q17": {
+      "questionNumber": 17
+    },
+    "q18": {
+      "questionNumber": 18
+    },
+    "q19": {
+      "questionNumber": 19
+    },
+    "q20": {
+      "questionNumber": 20
+    },
+    "q21": {
+      "questionNumber": 21
+    },
+    "q22": {
+      "questionNumber": 22
+    }
+  },
+  "answerKey": {
+    "q1": {
+      "kind": "unresolved"
+    },
+    "q2": {
+      "kind": "unresolved"
+    },
+    "q3": {
+      "kind": "unresolved"
+    },
+    "q4": {
+      "kind": "unresolved"
+    },
+    "q5": {
+      "kind": "unresolved"
+    },
+    "q6": {
+      "kind": "unresolved"
+    },
+    "q7": {
+      "kind": "unresolved"
+    },
+    "q8": {
+      "kind": "unresolved"
+    },
+    "q9": {
+      "kind": "unresolved"
+    },
+    "q10": {
+      "kind": "unresolved"
+    },
+    "q11": {
+      "kind": "unresolved"
+    },
+    "q12": {
+      "kind": "unresolved"
+    },
+    "q13": {
+      "kind": "unresolved"
+    },
+    "q14": {
+      "kind": "unresolved"
+    },
+    "q15": {
+      "kind": "unresolved"
+    },
+    "q16": {
+      "kind": "unresolved"
+    },
+    "q17": {
+      "kind": "unresolved"
+    },
+    "q18": {
+      "kind": "unresolved"
+    },
+    "q19": {
+      "kind": "unresolved"
+    },
+    "q20": {
+      "kind": "unresolved"
+    },
+    "q21": {
+      "kind": "unresolved"
+    },
+    "q22": {
+      "kind": "unresolved"
+    }
+  },
+  "warnings": []
+}

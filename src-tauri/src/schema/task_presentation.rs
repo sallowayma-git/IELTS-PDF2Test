@@ -194,6 +194,28 @@ const fn text_rule(
     }
 }
 
+const fn bank_completion(
+    task_type: TaskTypeV2,
+    variant: &'static str,
+    hosts: &'static [AnswerSlotHostTypeV2],
+    placement: HostPlacement,
+    presentation: PresentationKind,
+) -> TaskPresentationRule {
+    matching_rule(
+        task_type,
+        variant,
+        OptionSource::OptionBank,
+        InteractionV2::Dragdrop,
+        hosts,
+        placement,
+        presentation,
+        OptionAlphabet::Letters,
+        GroupGranularity::TaskGroup,
+        OptionReusePolicy::Never,
+        false,
+    )
+}
+
 static RULES: &[TaskPresentationRule] = &[
     choice_rule(
         TaskTypeV2::TrueFalseNotGiven,
@@ -317,22 +339,6 @@ static RULES: &[TaskPresentationRule] = &[
         PresentationKind::InlineText,
         HostPlacement::InlineStimulus,
     ),
-    matching_rule(
-        TaskTypeV2::SummaryCompletion,
-        VARIANT_WORD_BANK,
-        OptionSource::OptionBank,
-        InteractionV2::Dragdrop,
-        &[
-            AnswerSlotHostTypeV2::Paragraph,
-            AnswerSlotHostTypeV2::Prompt,
-        ],
-        HostPlacement::InlineStimulus,
-        PresentationKind::InlineDropzone,
-        OptionAlphabet::Letters,
-        GroupGranularity::TaskGroup,
-        OptionReusePolicy::Never,
-        false,
-    ),
     text_rule(
         TaskTypeV2::SentenceCompletion,
         &[
@@ -388,18 +394,77 @@ static RULES: &[TaskPresentationRule] = &[
         PresentationKind::InlineText,
         HostPlacement::QuestionRow,
     ),
-    matching_rule(
-        TaskTypeV2::PlanMapLabelCompletion,
+    bank_completion(
+        TaskTypeV2::SummaryCompletion,
+        VARIANT_WORD_BANK,
+        &[
+            AnswerSlotHostTypeV2::Paragraph,
+            AnswerSlotHostTypeV2::Prompt,
+        ],
+        HostPlacement::InlineStimulus,
+        PresentationKind::InlineDropzone,
+    ),
+    bank_completion(
+        TaskTypeV2::NoteCompletion,
+        VARIANT_WORD_BANK,
+        &[
+            AnswerSlotHostTypeV2::Paragraph,
+            AnswerSlotHostTypeV2::Prompt,
+        ],
+        HostPlacement::InlineStimulus,
+        PresentationKind::InlineDropzone,
+    ),
+    bank_completion(
+        TaskTypeV2::SentenceCompletion,
+        VARIANT_WORD_BANK,
+        &[
+            AnswerSlotHostTypeV2::Paragraph,
+            AnswerSlotHostTypeV2::Prompt,
+        ],
+        HostPlacement::InlineStimulus,
+        PresentationKind::InlineDropzone,
+    ),
+    bank_completion(
+        TaskTypeV2::FlowchartCompletion,
+        VARIANT_WORD_BANK,
+        &[
+            AnswerSlotHostTypeV2::FlowStep,
+            AnswerSlotHostTypeV2::Paragraph,
+        ],
+        HostPlacement::FlowStep,
+        PresentationKind::InlineDropzone,
+    ),
+    bank_completion(
+        TaskTypeV2::TableCompletion,
+        VARIANT_WORD_BANK,
+        &[AnswerSlotHostTypeV2::TableCell],
+        HostPlacement::TableCell,
+        PresentationKind::InlineDropzone,
+    ),
+    bank_completion(
+        TaskTypeV2::FormCompletion,
+        VARIANT_WORD_BANK,
+        &[
+            AnswerSlotHostTypeV2::TableCell,
+            AnswerSlotHostTypeV2::Paragraph,
+            AnswerSlotHostTypeV2::Prompt,
+        ],
+        HostPlacement::TableCell,
+        PresentationKind::InlineDropzone,
+    ),
+    bank_completion(
+        TaskTypeV2::DiagramLabelCompletion,
         VARIANT_LETTERS,
-        OptionSource::OptionBank,
-        InteractionV2::Dragdrop,
         &[AnswerSlotHostTypeV2::Prompt],
         HostPlacement::QuestionRow,
         PresentationKind::RowDropzone,
-        OptionAlphabet::Letters,
-        GroupGranularity::TaskGroup,
-        OptionReusePolicy::Never,
-        false,
+    ),
+    bank_completion(
+        TaskTypeV2::PlanMapLabelCompletion,
+        VARIANT_LETTERS,
+        &[AnswerSlotHostTypeV2::Prompt],
+        HostPlacement::QuestionRow,
+        PresentationKind::RowDropzone,
     ),
     text_rule(
         TaskTypeV2::ShortAnswer,
@@ -416,15 +481,18 @@ pub fn presentation_rules() -> &'static [TaskPresentationRule] {
 /// 有选项库时，summary_completion 走 word_bank、plan_map_label_completion 走 letters；
 /// 其它题型的选项库本就是默认规则的一部分，不改变变体。
 pub fn rule_for(task_type: &TaskTypeV2, has_option_bank: bool) -> &'static TaskPresentationRule {
-    let variant = match (task_type, has_option_bank) {
-        (TaskTypeV2::SummaryCompletion, true) => VARIANT_WORD_BANK,
-        (TaskTypeV2::PlanMapLabelCompletion, true) => VARIANT_LETTERS,
-        _ => VARIANT_DEFAULT,
-    };
+    if has_option_bank {
+        if let Some(rule) = RULES
+            .iter()
+            .find(|r| &r.task_type == task_type && r.variant != VARIANT_DEFAULT)
+        {
+            return rule;
+        }
+    }
     RULES
         .iter()
-        .find(|rule| &rule.task_type == task_type && rule.variant == variant)
-        .expect("每个题型都有 default 规则，词库变体由测试覆盖")
+        .find(|r| &r.task_type == task_type && r.variant == VARIANT_DEFAULT)
+        .expect("every supported task type has a default presentation")
 }
 
 pub(crate) fn wire_name<T: Serialize>(value: &T) -> String {
@@ -580,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn rule_for_picks_bank_variants_only_for_summary_and_plan_map() {
+    fn rule_for_selects_a_bank_variant_when_available() {
         let summary = rule_for(&TaskTypeV2::SummaryCompletion, true);
         assert_eq!(summary.variant, VARIANT_WORD_BANK);
         assert_eq!(summary.presentation, PresentationKind::InlineDropzone);

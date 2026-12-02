@@ -779,6 +779,12 @@ fn run_llm_gateway_with_diagnostics(
         "rejectedPath": rejected_path,
         "recordedAt": Utc::now().to_rfc3339()
     });
+    if let Some(guides) = request_input.get("listeningGuides") {
+        call_record["listeningGuides"] = guides.clone();
+        if let Some(names) = request_input.pointer("/guideLookup/names") {
+            call_record["requestedListeningGuides"] = names.clone();
+        }
+    }
     call_record["usageEstimated"] = usage_fields
         .get("usageEstimated")
         .cloned()
@@ -1892,9 +1898,15 @@ fn append_pdf_images_to_content(
             .flatten()
             .enumerate()
         {
-            content.push(
-                json!({"type": "text", "text": format!("Page {}, image {}", page_index, image_index + 1)}),
-            );
+            let mut label = format!("Page {}, image {}", page_index, image_index + 1);
+            if input["modality"] == "listening" {
+                label.push_str(if image["renderedFallback"] == true {
+                    " (full PDF page; sourceVisual coordinates use this frame)"
+                } else {
+                    " (embedded image; do not estimate page coordinates here)"
+                });
+            }
+            content.push(json!({"type":"text","text":label}));
             let image_data_url = if input.get("mode").and_then(Value::as_str)
                 == Some(crate::cloud_direct::DIRECT_COMMAND_NAME)
             {
@@ -2616,7 +2628,18 @@ fn run_openai_compatible_generate_exam_direct_llm(
     let profile = llm_profile(input);
     let model = llm_model(profile).ok_or_else(|| "llm_profile_model_missing".to_string())?;
     require_openai_compatible_provider(profile)?;
-    let mut content = vec![json!({"type": "text", "text": exam_direct_prompt(input)})];
+    let listening = input["modality"] == "listening"
+        && input.get("listeningGuides").is_some()
+        && crate::cloud_direct::import_mode_system(input["outputMode"].as_str().unwrap_or("")).is_none();
+    let prefix = if listening {
+        crate::cloud_direct::listening_guides::packet(&input["listeningGuides"])
+    } else {
+        exam_direct_prompt(input)
+    };
+    let mut content = Vec::new();
+    if !prefix.is_empty() {
+        content.push(json!({"type":"text","text":prefix}));
+    }
     // 每页文字层。
     for page in input
         .get("pageTexts")
@@ -2645,9 +2668,26 @@ fn run_openai_compatible_generate_exam_direct_llm(
         json!({"role":"system", "content":crate::cloud_direct::import_mode_system(input["outputMode"].as_str().unwrap_or("")).unwrap_or_else(|| if input["modality"] == "listening" {crate::cloud_direct::listening_system_prompt()} else {crate::cloud_direct::direct_system_prompt()})}),
         json!({"role":"user", "content":content}),
     ];
+    if listening {
+        let allow = input["allowGuideLookup"] == true;
+        let action = if allow {
+            "If essential instructions for this paper are missing, you may instead reply exactly once with {\"requestGuides\":[...]} naming needed guides from layout, choices, visual. Otherwise return the exam now."
+        } else { "Return the complete exam JSON now." };
+        messages.push(json!({"role":"user","content":action}));
+    }
     // Repair continues the same conversation: the evidence prefix above stays
     // byte-identical (prompt cache), the output to fix is the model's own
     // previous turn, and only the issue list is new user content.
+    if listening {
+        if let Some(note) = input.get("jsonNote").and_then(Value::as_str) {
+            messages.push(json!({"role":"user","content":note}));
+        }
+        if let Some(lookup) = input.get("guideLookup") {
+            messages.push(json!({"role":"assistant","content":lookup["request"].to_string()}));
+            let guides = crate::cloud_direct::listening_guides::packet(&lookup["names"]);
+            messages.push(json!({"role":"user","content":format!("{guides}\nLookup complete. Return the complete exam JSON now.")}));
+        }
+    }
     if let Some(current) = input.pointer("/repair/currentOutput") {
         messages.push(json!({"role":"assistant", "content": serde_json::to_string(current).unwrap_or_default()}));
     }
@@ -2663,6 +2703,14 @@ fn run_openai_compatible_generate_exam_direct_llm(
     let payload = openai_post(profile, api_key, body)?;
     let content = openai_chat_content(&payload)?;
     let mut parsed = parse_llm_json_content(&content)?;
+    if listening && parsed.get("requestGuides").is_some() {
+        if input["allowGuideLookup"] != true || input.get("repair").is_some() || input.get("guideLookup").is_some()
+            || parsed.as_object().is_none_or(|obj| obj.len()!=1)
+            || crate::cloud_direct::listening_guides::requested(&parsed, &input["listeningGuides"]).is_none() {
+            return Err("listening_guide_request_invalid".into());
+        }
+        return Ok(parsed);
+    }
     if crate::cloud_direct::import_mode_system(input["outputMode"].as_str().unwrap_or("")).is_none() {
         validate_exam_direct_output(&mut parsed)?;
     }
@@ -2741,7 +2789,7 @@ fn exam_direct_tail(input: &Value) -> String {
     if let Some(chunk_note) = input.get("chunkNote").and_then(Value::as_str) {
         prompt.push_str(&format!("\n\n=== PAGE RANGE NOTE ===\n{chunk_note}"));
     }
-    if let Some(json_note) = input.get("jsonNote").and_then(Value::as_str) {
+    if let Some(json_note) = input.get("jsonNote").filter(|_| input.get("listeningGuides").is_none()).and_then(Value::as_str) {
         prompt.push_str(&format!("\n\n=== FORMAT NOTE ===\n{json_note}"));
     }
     if let Some(repair) = repair {

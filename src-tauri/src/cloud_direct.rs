@@ -19,6 +19,9 @@ use crate::schema::ielts_authoring_v2::IELTS_AUTHORING_IR_V2_SCHEMA_VERSION;
 use crate::CommandResult;
 
 mod multi;
+mod listening_fidelity;
+mod listening_figures;
+pub(crate) mod listening_guides;
 pub(crate) use multi::persist_direct_documents;
 
 /// 网关注册的直出命令名。
@@ -33,6 +36,7 @@ pub(crate) const DIRECT_MAX_OUTPUT_TOKENS: u64 = 32_000;
 /// 以**产品资源**（`src-tauri/resources/cloud-direct/`）为准，`docs/plans/` 下
 /// 只留副本：产品资源随包走、可被审计，docs 是方案记录（B15）。
 const LISTENING_SYSTEM: &str = include_str!("../resources/cloud-direct/listening/system.md");
+#[cfg(test)]
 const LISTENING_EXAMPLE: &str =
     include_str!("../resources/cloud-direct/listening/example-compact.json");
 
@@ -126,7 +130,8 @@ pub(crate) fn run_exam_direct(
     // 页图：复用 vision 抽取缓存（扫描页必须带图）。抽取失败**不静默降级**：
     // 记一条警告随产物进编辑器（B14），提醒人工核对扫描内容。
     let mut evidence_warnings: Vec<String> = Vec::new();
-    let extraction = match crate::auto_pipeline::main_pdf_vision_extraction(root, &job) {
+    let listening = is_listening(root, job_id);
+    let extraction = match crate::auto_pipeline::main_question_pdf_images(root, &job, listening) {
         Ok((extraction, _asset_dir)) => extraction,
         Err(error) => {
             evidence_warnings.push(format!(
@@ -135,7 +140,7 @@ pub(crate) fn run_exam_direct(
             Value::Null
         }
     };
-    let mut image_pages = select_image_pages(&extraction, &page_texts);
+    let mut image_pages = select_question_image_pages(&extraction, &page_texts, listening);
     append_answer_evidence(root, &job, &mut page_texts, &mut image_pages)?;
     let scoped = multi::restrict_saved_scope(root, job_id, &mut page_texts, &mut image_pages)?;
     if page_texts.is_empty() && crate::parser::image_count_from_extraction(&image_pages) == 0 {
@@ -144,7 +149,7 @@ pub(crate) fn run_exam_direct(
 
     let mut calls = 0usize;
     let mut chunked = false;
-    let base_input = make_direct_input(
+    let mut base_input = make_direct_input(
         root,
         &profile,
         &job,
@@ -172,15 +177,14 @@ pub(crate) fn run_exam_direct(
             // 首次请求失败了，但它确实是一次消耗 token 的 HTTP 调用：先计入，
             // 否则调用预算会少算一次真实请求。
             calls += 1;
-            let mut retry_input = base_input.clone();
-            retry_input["jsonNote"] = json!(
+            base_input["jsonNote"] = json!(
                 "Your previous reply was not a single valid JSON object. Return ONLY the JSON object described in the system prompt: no Markdown, no code fences, no commentary, starting with { and ending with }."
             );
             match run_llm_gateway(
                 root,
                 job_id,
                 DIRECT_COMMAND_NAME,
-                &retry_input,
+                &base_input,
                 api_key.as_deref(),
             ) {
                 Ok(value) => {
@@ -231,6 +235,19 @@ pub(crate) fn run_exam_direct(
         Err(error) => return Err(error),
     };
 
+    // A model that sees an unexpected type (including scans) can fetch missing
+    // reference packets once. The follow-up is a normal metered gateway call.
+    if listening && !chunked {
+        if let Some(names) = listening_guides::requested(&raw, &base_input["listeningGuides"]) {
+            base_input["guideLookup"] = json!({"request":raw,"names":names});
+            calls += 1;
+            raw = run_llm_gateway(root, job_id, DIRECT_COMMAND_NAME, &base_input, api_key.as_deref())?;
+            if raw.get("requestGuides").is_some() {
+                return Err("listening_guide_lookup_already_used".into());
+            }
+        }
+    }
+
     if !is_listening(root, job_id) && raw.get("documents").is_some() {
         // A scoped re-recognition owns exactly one item. Extra entries are kept
         // out of this item instead of failing the whole re-recognition.
@@ -259,21 +276,26 @@ pub(crate) fn run_exam_direct(
     // The source heading outranks question range and filename. Keep it alongside
     // normalized slots for every normalization pass (including repair retries).
     identity.part_evidence = json!({"pages": page_texts.iter().map(|(_, text)| text).collect::<Vec<_>>(), "filename": source.original_name});
-    let mut document = normalize_direct_output(root, &raw, &identity)?;
+    // Only the question-paper pages actually sent to this scoped request may back a figure.
+    let mut question_images = image_pages.clone();
+    if let Some(pages) = question_images["pages"].as_array_mut() {
+        pages.retain(|page| !page_texts.iter().any(|(n, text)|
+            page["pageIndex"].as_u64() == Some(*n as u64) && text.starts_with("SUPPLEMENTARY ANSWER KEY")));
+    }
+    let mut document = normalize_with_images(root, &raw, &identity, Some(&question_images))?;
     let mut compile_issues = direct_structural_issues(&document);
     // 编译有错 → 把错误清单和当前 JSON 发回云端修 1 次（受调用预算约束）。
     if !compile_issues.is_empty() && calls < MAX_DIRECT_CALLS {
-        let repair_input = make_direct_input(
-            root,
-            &profile,
-            &job,
-            &selected,
-            &source,
-            &upload_path,
-            &page_texts,
-            &image_pages,
-            Some((&document, &compile_issues)),
-        );
+        let repair_input = if listening {
+            let mut input = base_input.clone();
+            // Use the actual previous reply. Normalized documents contain derived
+            // quality, audit and media fields that the model never produced.
+            input["repair"] = direct_repair(&raw, &compile_issues);
+            input
+        } else {
+            make_direct_input(root, &profile, &job, &selected, &source, &upload_path,
+                &page_texts, &image_pages, Some((&document, &compile_issues)))
+        };
         match run_llm_gateway(
             root,
             job_id,
@@ -284,7 +306,7 @@ pub(crate) fn run_exam_direct(
             Ok(repaired) => {
                 calls += 1;
                 raw = repaired;
-                match normalize_direct_output(root, &raw, &identity) {
+                match normalize_with_images(root, &raw, &identity, Some(&question_images)) {
                     Ok(next) => {
                         document = next;
                         compile_issues = direct_structural_issues(&document);
@@ -340,7 +362,7 @@ pub(crate) fn run_exam_direct(
         attach_compile_issues(&mut document, &compile_issues);
     }
     let fidelity = if identity.listening {
-        None
+        listening_fidelity::assess(&mut document, &page_texts, &mut warnings)
     } else {
         assess_passage_fidelity(&mut document, &page_texts, &mut warnings)
     };
@@ -425,6 +447,10 @@ fn run_truncated_chunks(
             &chunk_images,
             None,
         );
+        // Chunks have a fixed two-call allowance. Supply the compact guides
+        // locally so an image-only chunk never needs a lookup round.
+        input["listeningGuides"] = listening_guides::all();
+        input["allowGuideLookup"] = json!(false);
         input["chunkNote"] = json!(format!(
             "The output was truncated, so the paper is converted in page chunks. \
 This request covers pages {start}-{end} of the original PDF. Convert ONLY the \
@@ -801,6 +827,32 @@ fn page_needs_visual_evidence(text: &str) -> bool {
     .any(|needle| text.contains(needle))
 }
 
+// Listening forms/notes/tables need layout evidence even with a rich text layer.
+// Keep reading and supplementary answer-page selection unchanged.
+fn select_question_image_pages(extraction: &Value, texts: &[(usize, String)], listening: bool) -> Value {
+    if !listening { return select_image_pages(extraction, texts); }
+    let mut annotated = extraction.clone();
+    if let Some(pages) = annotated["pages"].as_array_mut() {
+        for page in pages {
+            let text = texts.iter().find(|(n, _)| Some(*n as u64) == page["pageIndex"].as_u64());
+            let has_embedded_image = page["images"].as_array().is_some_and(|images|
+                images.iter().any(|image| image["renderedFallback"] != true && image["assetId"].is_string()));
+            if has_embedded_image || text.is_some_and(|(_, text)| {
+                let text = text.to_ascii_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+                ["complete the form", "complete the notes", "complete the table", "complete the flow", "complete the summary"].iter().any(|cue| text.contains(cue))
+            }) { page["requiresVisual"] = json!(true); }
+            // Give the model a single coordinate system even when this PDF also exposes
+            // embedded bitmap objects. The page render includes vector labels and arrows.
+            if let Some(images) = page["images"].as_array_mut() {
+                if let Some(render) = images.iter().find(|i| i["renderedFallback"] == true).cloned() {
+                    *images = vec![render];
+                }
+            }
+        }
+    }
+    select_image_pages(&annotated, texts)
+}
+
 fn select_image_pages(extraction: &Value, page_texts: &[(usize, String)]) -> Value {
     let text_by_page: std::collections::BTreeMap<usize, usize> = page_texts
         .iter()
@@ -916,23 +968,18 @@ fn make_direct_input(
             "topLevelKeys": ["meta", "passage", "taskGroups", "answerSlots", "answerKey", "warnings"],
             "note": "Follow the system prompt exactly; it is the full output contract."
         },
-        "taskPresentationRules": crate::schema::task_presentation::rules_prompt_table(),
-        // 范例：主范例 + 两份补充（TFNG/单选、表格/流程图填空），覆盖题型差异面。
-        "example": serde_json::from_str::<Value>(DIRECT_EXAMPLE).unwrap_or(Value::Null),
-        "examples": direct_examples()
-            .into_iter()
-            .map(|(name, document)| json!({"name": name, "document": document}))
-            .collect::<Vec<_>>(),
     });
     if !is_listening(root, &job.job_id) {
+        input["taskPresentationRules"] = json!(crate::schema::task_presentation::rules_prompt_table());
+        input["example"] = serde_json::from_str(DIRECT_EXAMPLE).unwrap_or(Value::Null);
+        input["examples"] = direct_examples().into_iter().map(|(name, document)|
+            json!({"name":name,"document":document})).collect();
         input["outputContract"]["schema"] = json!("IeltsAuthoringIRV2-direct-batch");
         input["outputContract"]["topLevelKeys"] = json!(["documents", "warnings"]);
-    }
-    if is_listening(root, &job.job_id) {
+    } else {
         input["modality"] = json!("listening");
-        input["example"] = serde_json::from_str(LISTENING_EXAMPLE).unwrap();
-        input["examples"] = json!([]);
-        input["taskPresentationRules"] = json!(""); // The listening system contains the complete modality-specific table.
+        input["listeningGuides"] = json!(listening_guides::selected(&input));
+        input["allowGuideLookup"] = json!(input["listeningGuides"] != listening_guides::all());
         input["outputContract"]["topLevelKeys"] = json!([
             "meta",
             "parts",
@@ -944,7 +991,13 @@ fn make_direct_input(
     }
     if let Some((document, issues)) = repair {
         // 修复回合：错误清单 + 当前 JSON 一起发回，要求只修结构、保持内容。
-        input["repair"] = json!({
+        input["repair"] = direct_repair(document, issues);
+    }
+    input
+}
+
+fn direct_repair(document: &Value, issues: &[CompilerIssueV2]) -> Value {
+    json!({
             "instruction": "The previous output failed the exam compiler. Fix ONLY the listed \
         structural problems in the JSON below and return the COMPLETE corrected exam. Keep all content \
         (passage text, questions, options, answers) unchanged unless a listed problem requires it.",
@@ -954,9 +1007,7 @@ fn make_direct_input(
                 "message": issue.message
             })).collect::<Vec<_>>(),
             "currentOutput": document
-        });
-    }
-    input
+        })
 }
 
 /// profile 载荷：直出的超时/输出上限比普通候选更宽（整卷题稿）。
@@ -1268,9 +1319,21 @@ fn drop_asset_nodes(value: &mut Value, dropped: &mut Vec<String>) {
 
 /// 找包含指定 `slotId` 的 answer_slot 节点的最近容器 id（paragraph/table_cell/flow_step）。
 fn find_slot_host(value: &Value, slot_id: &str) -> Option<String> {
-    fn walk(value: &Value, slot_id: &str) -> Option<String> {
+    find_slot_host_for_type(value, slot_id, None)
+}
+
+fn find_slot_host_for_type(value: &Value, slot_id: &str, preferred: Option<&str>) -> Option<String> {
+    fn contains(value: &Value, slot_id: &str) -> bool {
+        if value["type"] == "answer_slot" && value["slotId"] == slot_id { return true; }
         match value {
-            Value::Array(items) => items.iter().find_map(|item| walk(item, slot_id)),
+            Value::Array(items) => items.iter().any(|item| contains(item, slot_id)),
+            Value::Object(map) => map.values().any(|child| contains(child, slot_id)),
+            _ => false,
+        }
+    }
+    fn walk(value: &Value, slot_id: &str, preferred: Option<&str>) -> Option<String> {
+        match value {
+            Value::Array(items) => items.iter().find_map(|item| walk(item, slot_id, preferred)),
             Value::Object(map) => {
                 let node_type = map.get("type").and_then(Value::as_str).unwrap_or("");
                 let holds_slot = |children: Option<&Value>| {
@@ -1284,7 +1347,7 @@ fn find_slot_host(value: &Value, slot_id: &str) -> Option<String> {
                         })
                 };
                 if matches!(node_type, "paragraph" | "table_cell" | "flow_step")
-                    && holds_slot(map.get("children"))
+                    && if let Some(preferred) = preferred { node_type == preferred && contains(value, slot_id) } else { holds_slot(map.get("children")) }
                 {
                     return map.get("id").and_then(Value::as_str).map(str::to_string);
                 }
@@ -1301,7 +1364,7 @@ fn find_slot_host(value: &Value, slot_id: &str) -> Option<String> {
                     "prompt",
                 ] {
                     if let Some(child) = map.get(key) {
-                        if let Some(found) = walk(child, slot_id) {
+                        if let Some(found) = walk(child, slot_id, preferred) {
                             return Some(found);
                         }
                     }
@@ -1311,7 +1374,8 @@ fn find_slot_host(value: &Value, slot_id: &str) -> Option<String> {
             _ => None,
         }
     }
-    walk(value, slot_id)
+    // "prompt" is a slot host role; its content node is still a paragraph.
+    walk(value, slot_id, preferred.map(|kind| if kind == "prompt" { "paragraph" } else { kind }))
 }
 
 /// 指令文本（用于 instruction signature 与题目类型推断）。
@@ -1326,6 +1390,15 @@ pub(crate) fn normalize_direct_output(
     root: &std::path::Path,
     raw: &Value,
     identity: &DirectIdentity,
+) -> CommandResult<Value> {
+    normalize_with_images(root, raw, identity, None)
+}
+
+fn normalize_with_images(
+    root: &std::path::Path,
+    raw: &Value,
+    identity: &DirectIdentity,
+    question_images: Option<&Value>,
 ) -> CommandResult<Value> {
     let mut safe_raw = raw.clone();
     if identity.listening {
@@ -1559,11 +1632,19 @@ pub(crate) fn normalize_direct_output(
     // ── 3) 题组：题型规则推导响应组 / 选项 / 签名 / 质量 ────────────────
     let mut normalized_groups: Vec<Value> = Vec::with_capacity(task_groups.len());
     for (index, group) in task_groups.into_iter().enumerate() {
-        let task_type = group
-            .get("taskType")
-            .and_then(normalize_task_type)
-            .unwrap_or("short_answer")
-            .to_string();
+        let instructions = group
+            .get("instructions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let instruction_text_value = instruction_text(&Value::Array(instructions.clone()));
+        let task_type = group.get("taskType").and_then(normalize_task_type)
+            .map(str::to_owned)
+            .or_else(|| if identity.listening {
+                crate::ielts_grammar::instruction_signature::classify_instruction_task_type(&instruction_text_value)
+                    .map(|kind| crate::schema::task_presentation::wire_name(&kind))
+            } else { None })
+            .unwrap_or_else(|| "short_answer".to_owned());
         let task_id = group
             .get("taskId")
             .and_then(Value::as_str)
@@ -1609,12 +1690,6 @@ pub(crate) fn normalize_direct_output(
             .cloned()
             .unwrap_or_else(|| range_from_numbers(&slot_numbers));
         // 指令与 stimulus。
-        let instructions = group
-            .get("instructions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let instruction_text_value = instruction_text(&Value::Array(instructions.clone()));
         // 响应组：补题型可推导的字段；TFNG/YNNG 补固定选项。
         let mut responses: Vec<Value> = Vec::new();
         let raw_responses = group
@@ -1646,7 +1721,9 @@ pub(crate) fn normalize_direct_output(
             // 后端字段，模型填了也不算数。
             let unordered_set = assignment == "unordered_set";
             let slot_count = (slot_ids.len().max(1)) as u32;
-            let default_scoring = if unordered_set {
+            let default_scoring = if identity.listening && response_kind == "matching" {
+                "per_slot_binary"
+            } else if unordered_set {
                 "per_slot_ielts_normalized"
             } else if crate::ielts_grammar::instruction_signature::is_completion_task(
                 &parse_task_type(&task_type),
@@ -1698,9 +1775,16 @@ pub(crate) fn normalize_direct_output(
             object
                 .entry("duplicatePolicy".to_string())
                 .or_insert_with(|| json!("reject_submission"));
-            object
-                .entry("allowOptionReuse".to_string())
-                .or_insert_with(|| json!(rule.option_reuse_default));
+            let mut reuse = rule.option_reuse_default;
+            if identity.listening && rule.option_source == crate::schema::task_presentation::OptionSource::OptionBank {
+                if let Some(id) = group.pointer("/optionBank/optionBankId").and_then(Value::as_str) {
+                    object.entry("optionBankRef").or_insert_with(|| json!(id));
+                }
+                reuse = crate::ielts_grammar::instruction_signature::option_reuse_for_instruction(
+                    &instruction_text_value, &parse_task_type(&task_type),
+                    group.pointer("/optionBank/allowReuse").and_then(Value::as_bool).unwrap_or(reuse));
+            }
+            object.entry("allowOptionReuse").or_insert_with(|| json!(reuse));
             object
                 .entry("sourceAnchors".to_string())
                 .or_insert_with(|| json!([]));
@@ -1788,31 +1872,14 @@ pub(crate) fn normalize_direct_output(
             .or_else(|| key.trim_start_matches(['q', 'Q']).parse::<u32>().ok())
             .unwrap_or_default();
         // 该槽位所属题组（按 slotIds 归属）；找不到时按 short_answer 的默认规则补字段。
-        let task_type = normalized_groups
-            .iter()
-            .find(|group| {
-                group
-                    .get("responseGroups")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|response| {
-                        response
-                            .get("slotIds")
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                    })
-                    .any(|slot_id| slot_id.as_str() == Some(key.as_str()))
+        let owning_task = normalized_groups.iter().find(|group| {
+            group["responseGroups"].as_array().into_iter().flatten().any(|response| {
+                response["slotIds"].as_array().into_iter().flatten().any(|id| id.as_str() == Some(key.as_str()))
             })
-            .and_then(|group| {
-                group
-                    .get("taskType")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| "short_answer".to_string());
-        let rule = crate::schema::task_presentation::rule_for(&parse_task_type(&task_type), false);
+        });
+        let task_type = owning_task.and_then(|group| group["taskType"].as_str()).unwrap_or("short_answer");
+        let has_bank = owning_task.and_then(|group| group.pointer("/optionBank/options")).and_then(Value::as_array).is_some_and(|options| !options.is_empty());
+        let rule = crate::schema::task_presentation::rule_for(&parse_task_type(task_type), has_bank);
         let object = slot
             .as_object_mut()
             .ok_or_else(|| "cloud_direct_answer_slot_not_object".to_string())?;
@@ -1840,7 +1907,7 @@ pub(crate) fn normalize_direct_output(
             .entry("sourceAnchors".to_string())
             .or_insert_with(|| json!([]));
         // hostNodeId 缺失或指向不存在的节点时尽量自愈：行内答案槽 → 所在容器；
-        // 否则 → 所属响应组的第一个 prompt 段落。
+        // 否则 → 该槽位真正所属响应组的逐题/共享 prompt。
         let invalid_list_host = object.get("hostType").and_then(Value::as_str) == Some("list_item");
         if invalid_list_host {
             if let Some(host) = find_slot_host(&Value::Array(normalized_groups.clone()), key) {
@@ -1856,32 +1923,22 @@ pub(crate) fn normalize_direct_output(
         let is_passage_host =
             object.get("hostType").and_then(Value::as_str) == Some("passage_paragraph");
         if host_missing && !is_passage_host {
-            let resolved =
-                find_slot_host(&Value::Array(normalized_groups.clone()), key).or_else(|| {
-                    let group = normalized_groups.iter().find(|group| {
-                        group
-                            .get("responseGroups")
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .flat_map(|response| {
-                                response
-                                    .get("slotIds")
-                                    .and_then(Value::as_array)
-                                    .into_iter()
-                                    .flatten()
-                            })
-                            .any(|slot_id| slot_id.as_str() == Some(key.as_str()))
-                    })?;
-                    group
-                        .get("responseGroups")
-                        .and_then(Value::as_array)?
-                        .first()?
-                        .get("prompt")
-                        .and_then(Value::as_array)?
-                        .iter()
-                        .find_map(|node| node.get("id").and_then(Value::as_str).map(str::to_string))
-                });
+            let resolved = find_slot_host_for_type(&Value::Array(normalized_groups.clone()), key, object.get("hostType").and_then(Value::as_str)).or_else(|| {
+                let response = owning_task?["responseGroups"].as_array()?.iter().find(|response| {
+                    response["slotIds"].as_array().into_iter().flatten().any(|id| id.as_str() == Some(key.as_str()))
+                })?;
+                let ids = response["slotIds"].as_array()?;
+                let prompts = response["prompt"].as_array()?;
+                let position = ids.iter().position(|id| id.as_str() == Some(key.as_str()))?;
+                // A shared prompt stays shared. Otherwise bind one printed prompt
+                // per question only when the structure proves the correspondence.
+                let prompt = if prompts.len() == 1 || response["assignment"] == "unordered_set" {
+                    prompts.first()?
+                } else if prompts.len() == ids.len() {
+                    prompts.get(position)?
+                } else { return None; };
+                prompt["id"].as_str().map(str::to_string)
+            });
             if let Some(host) = resolved {
                 object.insert("hostNodeId".to_string(), json!(host));
             }
@@ -2107,7 +2164,7 @@ pub(crate) fn normalize_direct_output(
     }
     if identity.listening {
         normalize_listening_structure(&mut document, raw);
-        attach_listening_figures(root, &identity.job_id, &mut document)?;
+        listening_figures::attach(root, &identity.job_id, raw, &mut document, question_images)?;
     }
     // 质量报告用同一套质量管线重算（占位块不冒充结论）。
     crate::authoring_v2_commands::refresh_quality_report(root, &identity.job_id, &mut document)
@@ -2176,131 +2233,13 @@ fn strip_model_media(value: &mut Value) {
             }
         }
         Value::Array(array) => {
+            array.retain(|node| !matches!(node["type"].as_str(), Some("figure" | "image" | "diagram")));
             for child in array {
                 strip_model_media(child);
             }
         }
         _ => {}
     }
-}
-
-fn attach_listening_figures(
-    root: &std::path::Path,
-    job_id: &str,
-    document: &mut Value,
-) -> CommandResult<()> {
-    use sha2::{Digest, Sha256};
-    let visual_groups: Vec<usize> = document["taskGroups"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter(|(_, g)| {
-            matches!(
-                g["taskType"].as_str(),
-                Some("plan_map_label_completion" | "diagram_label_completion")
-            )
-        })
-        .map(|(i, _)| i)
-        .collect();
-    if visual_groups.is_empty() {
-        return Ok(());
-    }
-    let job = load_job(root, job_id)?;
-    let (_, path) = crate::auto_pipeline::main_source_for_cloud(root, &job)?;
-    let texts = pdf_page_text_layers(&path);
-    let extraction = crate::auto_pipeline::main_pdf_vision_extraction(root, &job)?.0;
-    let dir = crate::util::job_dir(root, job_id);
-    for index in visual_groups {
-        let start = document["taskGroups"][index]["displayRange"]["start"]
-            .as_u64()
-            .unwrap_or(0);
-        let page_index = texts
-            .iter()
-            .find(|(_, text)| {
-                let words: Vec<_> = text
-                    .split(|c: char| !c.is_ascii_alphanumeric())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                words.windows(2).any(|pair| {
-                    pair[0].eq_ignore_ascii_case("questions")
-                        && pair[1].parse::<u64>().ok() == Some(start)
-                })
-            })
-            .map(|(n, _)| *n)
-            .or_else(|| {
-                let pages: Vec<_> = texts
-                    .iter()
-                    .filter(|(_, t)| page_needs_visual_evidence(t))
-                    .collect();
-                (pages.len() == 1).then(|| pages[0].0)
-            });
-        let image = page_index
-            .and_then(|n| {
-                extraction["pages"]
-                    .as_array()?
-                    .iter()
-                    .find(|p| p["pageIndex"].as_u64() == Some(n as u64))
-            })
-            .and_then(|p| p["images"].as_array())
-            .and_then(|images| {
-                images
-                    .iter()
-                    .find(|i| i["path"].as_str().is_some_and(|p| p.contains("render")))
-            });
-        if let Some(image) = image {
-            let path = std::path::PathBuf::from(
-                image["path"]
-                    .as_str()
-                    .ok_or("listening_figure_path_missing")?,
-            );
-            let real = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
-            let real_dir = std::fs::canonicalize(&dir).map_err(|e| e.to_string())?;
-            if !real.starts_with(&real_dir) {
-                return Err("listening_figure_outside_job".into());
-            }
-            let bytes = std::fs::read(&real).map_err(|e| e.to_string())?;
-            let hash = format!("{:x}", Sha256::digest(&bytes));
-            let asset_id = format!("listening-page-{}", &hash[..16]);
-            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("png");
-            let relative = format!("assets/{asset_id}.{ext}");
-            std::fs::create_dir_all(dir.join("assets")).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(&relative), &bytes).map_err(|e| e.to_string())?;
-            if !document["assets"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|a| a["assetId"] == asset_id)
-            {
-                document["assets"].as_array_mut().unwrap().push(json!({"assetId":asset_id,"kind":"raster_image","mime":image["mimeType"].as_str().unwrap_or("image/png"),"relativePath":relative,"sha256":hash,"byteLength":bytes.len(),"extractionMode":"page_crop"}));
-            }
-            let group = &mut document["taskGroups"][index];
-            if !group["stimulus"].is_array() {
-                group["stimulus"] = json!([]);
-            }
-            let id = format!(
-                "{}-page-figure",
-                group["taskId"].as_str().unwrap_or("group")
-            );
-            group["stimulus"].as_array_mut().unwrap().push(json!({"type":"figure","id":id,"assetId":asset_id,"sourceAnchors":[],"provenanceStatus":"source","display":{"widthPercent":100}}));
-            document["audit"]["notes"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!(format!(
-                    "listening_visual_full_page:page {}，地图/图示采用原卷整页图，请核对；尚未裁剪",
-                    page_index.unwrap_or(0)
-                )));
-        } else {
-            let task_id = document["taskGroups"][index]["taskId"].clone();
-            document["audit"]["notes"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!(format!(
-                    "listening_visual_missing:{task_id}，未能定位原卷图示，补齐前不可发布"
-                )));
-        }
-    }
-    Ok(())
 }
 
 fn normalize_listening_structure(document: &mut Value, raw: &Value) {
@@ -2837,6 +2776,124 @@ pub(crate) fn write_direct_result(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn listening_tasktype_prompts_recover_the_owning_response_and_legal_table_host() {
+        let root = temp_root("listening-prompt-recovery");
+        let mut raw: Value = serde_json::from_str(LISTENING_EXAMPLE).unwrap();
+        for slot in raw["answerSlots"].as_object_mut().unwrap().values_mut() {
+            slot.as_object_mut().unwrap().remove("hostNodeId");
+        }
+        let mut identity = identity(); identity.listening = true;
+        let doc = normalize_direct_output(&root, &raw, &identity).unwrap();
+        assert_eq!(doc["answerSlots"]["q1"]["hostNodeId"], "group-1-c1b");
+        assert_eq!(doc["answerSlots"]["q4"]["hostNodeId"], "group-2-prompt-4");
+        assert_eq!(doc["answerSlots"]["q5"]["hostNodeId"], "group-2-prompt-5");
+        assert_eq!(doc["answerSlots"]["q8"]["hostNodeId"], "group-4-prompt-8");
+        assert_eq!(doc["answerSlots"]["q9"]["hostNodeId"], "group-4-prompt-9");
+        assert!(direct_structural_issues(&doc).is_empty(), "{:?}", direct_structural_issues(&doc));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn listening_response_templates_recover_variants_and_compile() {
+        let root = temp_root("listening-response-template");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let job = direct_job_with_named_fixture(&root, "listening-visuals.pdf");
+        let mut raw: Value = serde_json::from_str(include_str!("../resources/cloud-direct/listening/example-response-layout.json")).unwrap();
+        for slot in raw["answerSlots"].as_object_mut().unwrap().values_mut() {
+            slot.as_object_mut().unwrap().remove("hostNodeId");
+            slot.as_object_mut().unwrap().remove("interaction");
+            slot.as_object_mut().unwrap().remove("hostType");
+        }
+        let mut identity = identity(); identity.listening = true; identity.job_id = job.job_id.clone();
+        let doc = normalize_direct_output(&root, &raw, &identity).unwrap();
+        assert_eq!(doc["answerSlots"]["q11"]["hostNodeId"], "cell-q11");
+        assert_eq!(doc["answerSlots"]["q14"]["hostNodeId"], "short-prompt-14");
+        assert_eq!(doc["answerSlots"]["q16"]["interaction"], "dragdrop");
+        assert_eq!(doc["answerSlots"]["q17"]["interaction"], "dragdrop");
+        assert_eq!(doc["answerSlots"]["q18"]["hostNodeId"], "map-prompt-18");
+        assert_eq!(doc["answerSlots"]["q20"]["hostNodeId"], "diagram-prompt-20");
+        assert!(direct_structural_issues(&doc).is_empty(), "{:?}", direct_structural_issues(&doc));
+        // Optional browser handoff: this is the actual normalizer output, never a
+        // substitute for importing a real listening paper through Tauri.
+        let map = &doc["taskGroups"][4]["stimulus"][0];
+        let diagram = &doc["taskGroups"][5]["stimulus"][0];
+        assert_eq!(map["type"], "figure");
+        assert_eq!(map["crop"], raw["taskGroups"][4]["sourceVisual"]["crop"]);
+        assert_ne!(map["crop"], diagram["crop"]);
+        assert_eq!(map["assetId"], diagram["assetId"]);
+        assert_eq!(doc["assets"].as_array().unwrap().len(), 1);
+        let dir = crate::util::job_dir(&root, &job.job_id);
+        crate::util::write_json(&dir.join(crate::authoring_v2_commands::AUTHORING_V2_SHADOW_FILE), &doc).unwrap();
+        let preview = crate::authoring_v2_commands::resolve_authoring_asset_preview_core(
+            &root, &job.job_id, map["assetId"].as_str().unwrap()).unwrap();
+        assert!(preview["widthPx"].as_u64().unwrap() > 0 && preview["heightPx"].as_u64().unwrap() > 0);
+        if let Ok(path) = std::env::var("PDF2TEST_LISTENING_CANVAS_FIXTURE") {
+            let path = std::path::Path::new(&path);
+            crate::util::write_json(path, &doc).unwrap();
+            crate::util::write_json(&path.with_extension("preview.json"), &preview).unwrap();
+        }
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn listening_scan_can_bind_selected_embedded_image_and_reject_unknown_pages() {
+        let root = temp_root("listening-embedded-visual");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let job = direct_job_with_named_fixture(&root, "image-only-reading.pdf");
+        let dir = crate::util::job_dir(&root, &job.job_id);
+        let path = dir.join("scan.png");
+        std::fs::write(&path, crate::product_chain::build_e2e_png()).unwrap();
+        let evidence = json!({"pages":[{"pageIndex":1,"images":[{"path":path,"mimeType":"image/png"}]}]});
+        let mut raw: Value = serde_json::from_str(include_str!("../resources/cloud-direct/listening/example-response-layout.json")).unwrap();
+        raw["taskGroups"][4]["sourceVisual"] = json!({"page":1,"embeddedImage":1,"crop":[0,0,0.1,0.1]});
+        raw["taskGroups"][5]["sourceVisual"] = json!({"page":99});
+        let mut identity = identity();
+        identity.listening = true;
+        identity.job_id = job.job_id;
+        let doc = normalize_with_images(&root,&raw,&identity,Some(&evidence)).unwrap();
+        assert_eq!(doc["assets"][0]["extractionMode"], "embedded");
+        assert_eq!(doc["taskGroups"][4]["stimulus"][0]["type"], "figure");
+        assert!(doc["taskGroups"][4]["stimulus"][0].get("crop").is_none());
+        assert!(doc["taskGroups"][5]["stimulus"][0].is_null());
+        assert!(doc["audit"]["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap_or("").starts_with("listening_visual_missing:g19")));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn listening_fidelity_findings_survive_product_quality_refresh() {
+        let root = temp_root("listening-fidelity-refresh");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let raw: Value = serde_json::from_str(include_str!("../resources/cloud-direct/listening/example-layout.json")).unwrap();
+        let mut identity = identity(); identity.listening = true;
+        let mut doc = normalize_direct_output(&root, &raw, &identity).unwrap();
+        listening_fidelity::assess(&mut doc, &[(1,"Question 31 Complete the notes below.\nA completely different printed research project with accommodation payment employment details".into())], &mut vec![]);
+        assert!(doc["quality"]["issues"].as_array().unwrap().iter().any(|i|i["code"]=="CLOUD_DIRECT_LISTENING_FIDELITY_LOW"));
+        crate::authoring_v2_commands::refresh_quality_report(&root, &identity.job_id, &mut doc).unwrap();
+        assert!(doc["quality"]["issues"].as_array().unwrap().iter().any(|i|i["code"]=="CLOUD_DIRECT_LISTENING_FIDELITY_LOW" && i["severity"]=="warning"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn listening_layout_pages_keep_image_evidence_without_changing_reading() {
+        let extraction = json!({"pages":(1..=3).map(|n|json!({"pageIndex":n,"images":[{"path":"render.png"}]})).collect::<Vec<_>>()});
+        let texts = vec![(1, format!("Complete the notes below. {}", "printed text ".repeat(30))), (2, format!("Complete the flow-chart below. {}", "printed text ".repeat(30))), (3, "ordinary prose ".repeat(30))];
+        assert_eq!(select_question_image_pages(&extraction, &texts, true)["pages"].as_array().unwrap().len(), 2);
+        assert_eq!(select_question_image_pages(&extraction, &texts, false), select_image_pages(&extraction, &texts));
+    }
+
+    #[test]
+    fn listening_layout_example_normalizes_with_legal_nested_hosts() {
+        let root = temp_root("listening-layout");
+        let raw: Value = serde_json::from_str(include_str!("../resources/cloud-direct/listening/example-layout.json")).unwrap();
+        let mut identity = identity();
+        identity.listening = true;
+        let doc = normalize_direct_output(&root, &raw, &identity).unwrap();
+        assert_eq!(doc["listening"]["parts"][0]["partId"], "part-4");
+        assert!(direct_structural_issues(&doc).is_empty(), "{:?}", direct_structural_issues(&doc));
+        std::fs::remove_dir_all(root).ok();
+    }
 
     #[test]
     fn direct_images_only_cover_scanned_sparse_or_explicit_visual_pages() {
@@ -3505,6 +3562,101 @@ mod tests {
         document["meta"]["title"] = json!(title);
         document["answerKey"]["q1"]["labels"] = json!([answer]);
         document
+    }
+
+    #[test]
+    fn listening_all_task_families_import_from_question_paper() {
+        let root = temp_root("listening-task-families");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let job = direct_job_with_named_fixture(&root, "listening-task-families.pdf");
+        let conn = crate::library::repository::open_library_connection(&root).unwrap();
+        crate::library::repository::upsert_item_shell(&conn, &crate::library::repository::UpsertItemInput {
+            id: &job.job_id, modality: "listening", title: &job.title, status: "processing", source_asset_id: None
+        }).unwrap();
+        let raw: Value = serde_json::from_str(include_str!("../../fixtures/parser/listening-task-families.response.json")).unwrap();
+        let service = controlled_service(vec![(batch_chat(raw.clone()), 200)]);
+        let profile = controlled_profile(&root,&service.base_url);
+        let result = run_exam_direct(&root,&job.job_id,Some(&profile)).unwrap();
+        assert!(result.compile_issues.is_empty(), "{:?}",result.compile_issues);
+        assert_eq!(result.calls,1);
+        let doc = &result.document;
+        let groups = doc["taskGroups"].as_array().unwrap();
+        assert!(doc["quality"]["issues"].as_array().unwrap().iter().all(|issue|
+            !matches!(issue["code"].as_str(),Some("SLOT_HOST_MISSING"|"ASSET_REFERENCE_MISSING"|"SLOT_OUTSIDE_FIGURE"|"HOTSPOT_GEOMETRY_INVALID"|"WORD_LIMIT_UNPARSED"|"PROMPT_EMPTY"))),
+            "unexpected rendering blockers: {}",doc["quality"]["issues"]);
+        assert_eq!(groups.len(),21);
+        assert_eq!(doc["answerSlots"].as_object().unwrap().len(),22);
+        for group in groups {
+            let task = group["taskType"].as_str().unwrap();
+            let expected = match task {
+                "single_choice" => "radio",
+                "multiple_choice" => "checkbox",
+                _ if group["optionBank"].is_object() => "dragdrop",
+                _ => "text",
+            };
+            let response = &group["responseGroups"][0];
+            for slot in response["slotIds"].as_array().unwrap() {
+                let id = slot.as_str().unwrap();
+                assert_eq!(doc["answerSlots"][id]["interaction"],expected, "{task}/{id}");
+                assert!(doc["answerSlots"][id]["hostNodeId"].is_string(), "{task}/{id}");
+                assert_eq!(doc["answerKey"][id]["kind"],"unresolved");
+            }
+            if task.contains("_label_completion") {
+                assert_eq!(group["stimulus"][0]["type"],"figure");
+                assert_eq!(group["stimulus"][0]["sourceAnchors"][0]["pageIndex"],3);
+            }
+        }
+        // Read the persisted product draft and resolve the PDF image with the
+        // same command used by the authoring canvas.
+        write_direct_result(&root,&job.job_id,&result).unwrap();
+        let figure = groups.last().unwrap()["stimulus"][0]["assetId"].as_str().unwrap();
+        let preview = crate::authoring_v2_commands::resolve_authoring_asset_preview_core(&root,&job.job_id,figure).unwrap();
+        if let Some(path) = std::env::var_os("PDF2TEST_LISTENING_FAMILIES_FIXTURE") {
+            crate::util::write_json(std::path::Path::new(&path),&json!({"draft":doc,"preview":preview})).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn listening_import_reuses_evidence_for_guide_lookup_and_repair() {
+        let root = temp_root("listening-guide-prefix");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let job = direct_job_with_named_fixture(&root,"listening-visuals.pdf");
+        let conn = crate::library::repository::open_library_connection(&root).unwrap();
+        crate::library::repository::upsert_item_shell(&conn, &crate::library::repository::UpsertItemInput {
+            id:&job.job_id,modality:"listening",title:&job.title,status:"processing",source_asset_id:None
+        }).unwrap();
+        let exam: Value = serde_json::from_str(include_str!("../resources/cloud-direct/listening/example-response-layout.json")).unwrap();
+        let mut invalid = exam.clone();
+        invalid["taskGroups"][1]["taskId"] = invalid["taskGroups"][0]["taskId"].clone();
+        let service = controlled_service(vec![
+            (batch_chat(json!({"requestGuides":["layout"]})),200),
+            (batch_chat(invalid),200),
+            (batch_chat(exam),200)
+        ]);
+        let profile = controlled_profile(&root,&service.base_url);
+        let outcome = run_exam_direct(&root,&job.job_id,Some(&profile)).unwrap();
+        assert_eq!(outcome.calls,3);
+        assert!(outcome.compile_issues.is_empty(),"{:?}",outcome.compile_issues);
+        assert_eq!(outcome.document["taskGroups"][4]["stimulus"][0]["type"], "figure");
+        let read_messages = || {
+            let wire = service.requests.recv_timeout(Duration::from_secs(5)).unwrap();
+            let body:Value = serde_json::from_str(wire.split_once("\r\n\r\n").unwrap().1).unwrap();
+            body["messages"].as_array().unwrap().clone()
+        };
+        let first = read_messages();
+        let lookup = read_messages();
+        let repair = read_messages();
+        assert!(lookup.starts_with(&first));
+        assert!(repair.starts_with(&lookup));
+        assert!(first[1]["content"][0]["text"].as_str().unwrap().contains("Visual guide"));
+        assert!(!first[1]["content"][0]["text"].as_str().unwrap().contains("Layout guide"));
+        assert!(first[1]["content"].as_array().unwrap().iter().any(|p| p["type"]=="image_url"));
+        assert!(lookup.last().unwrap()["content"].as_str().unwrap().contains("Layout guide"));
+        assert!(repair.last().unwrap()["content"].as_str().unwrap().contains("COMPILER ISSUES"));
+        let previous: Value = serde_json::from_str(repair[repair.len()-2]["content"].as_str().unwrap()).unwrap();
+        assert!(previous.get("quality").is_none() && previous.get("audit").is_none());
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
@@ -5168,6 +5320,10 @@ pub(crate) fn run_import_evidence_mode(
     }
     let mut input = make_direct_input(root, &profile, &job, profile_id, &source, &path, &texts, &images, None);
     input["outputMode"] = json!(output_mode);
+    if let Some(fields) = input.as_object_mut() {
+        fields.remove("listeningGuides");
+        fields.remove("allowGuideLookup");
+    }
     input["examples"] = json!([]);
     input["example"] = Value::Null;
     if coarse {

@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Listening question families</title>
+<style>body{margin:0;font:16px Arial,sans-serif}.exam-canvas-v2{height:calc(100vh - 28px);position:relative}</style>
+</head><body><div id="root"></div><script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {ExamCanvas} from '/src/exam-canvas/ExamCanvas.tsx';
+import fixture from '/output/qa/listening-families.json';
+import '/src/styles/ielts-paper.css';
+import '/src/styles/exam-canvas.css';
+window.__TAURI_INTERNALS__ = {invoke: async (name,args) => {
+  if(name==='get_listening_audio') return {itemId:fixture.draft.jobId,bindings:[],audioReady:false,blockers:[]};
+  if(name==='resolve_authoring_asset_preview' && args.assetId===fixture.preview.assetId) return fixture.preview;
+  throw Error('Unexpected IPC: '+name);
+}};
+function App() {
+  const [mode,setMode]=React.useState('author');
+  return React.createElement(React.Fragment,null,
+    React.createElement('button',{id:'preview',onClick:()=>setMode('student')},'Student preview'),
+    React.createElement(ExamCanvas,{authoring:fixture.draft,mode,key:mode}));
+}
+createRoot(document.getElementById('root')).render(React.createElement(App));
+</script></body></html>

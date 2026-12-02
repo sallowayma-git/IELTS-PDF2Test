@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { findTargetElement } from "../features/editor/locate";
 import type { IeltsAuthoringIRV2 } from "../types";
 import { firstUnansweredSlot, type QuestionNavModel, type QuestionNavSection } from "./questionNavModel";
@@ -34,9 +34,15 @@ export function QuestionNavBar({
   onSelectPart: (ordinal: number) => void;
 }) {
   const [localActive, setLocalActive] = useState<string>();
+  const [pendingSlot, setPendingSlot] = useState<string>();
   const scrollToSlot = (slotId: string) => {
     findTargetElement(slotId, authoring)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
+  useEffect(() => {
+    if (!pendingSlot || !model.sections.some((section) => section.active && section.questions.some((question) => question.slotId === pendingSlot))) return;
+    scrollToSlot(pendingSlot);
+    setPendingSlot(undefined);
+  }, [model, pendingSlot]);
   const clickQuestion = (slotId: string) => {
     if (mode === "author") onSelectSlot?.(slotId);
     else setLocalActive(slotId);
@@ -44,7 +50,12 @@ export function QuestionNavBar({
   };
   const locateFirstUnanswered = () => {
     const slotId = firstUnansweredSlot(model);
-    if (slotId) scrollToSlot(slotId);
+    if (!slotId) return;
+    const section = model.sections.find((candidate) => candidate.questions.some((question) => question.slotId === slotId));
+    if (section && !section.active) {
+      setPendingSlot(slotId);
+      onSelectPart(section.ordinal);
+    } else scrollToSlot(slotId);
   };
   // 听力 Part 的音频标记（与旧 ListeningHeader Part 标签同语义）：
   //   blocked → 红色（CSS .is-blocked）；missing → 名字后缀「 ·」。

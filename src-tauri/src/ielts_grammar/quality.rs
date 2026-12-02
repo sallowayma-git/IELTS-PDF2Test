@@ -387,7 +387,15 @@ fn evaluate_quality_inner(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let mut issues = Vec::new();
+    // PDF-derived fidelity evidence cannot be reconstructed from the draft alone.
+    // Retain these advisory findings when save/audio binding refreshes quality;
+    // otherwise the import review hints disappear before the author can see them.
+    // Compiler and other quality issues must still be regenerated below.
+    let mut issues: Vec<Value> = if cloud_direct {
+        authoring.pointer("/quality/issues").and_then(Value::as_array).into_iter().flatten()
+            .filter(|issue| matches!(issue["code"].as_str(), Some("CLOUD_DIRECT_FIDELITY_LOW" | "CLOUD_DIRECT_LISTENING_FIDELITY_LOW" | "CLOUD_DIRECT_LISTENING_QUESTIONS_MISSING")))
+            .map(|issue| { let mut issue = issue.clone(); issue["severity"] = json!("warning"); issue }).collect()
+    } else { Vec::new() };
     let mut hard_failures = Vec::new();
     let mut task_scores = BTreeMap::new();
     let mut expected_numbers = BTreeSet::new();
@@ -2871,7 +2879,8 @@ fn evaluate_group(
         // set, the task is selection-type. If we cannot tell (no optionAlphabet
         // was resolved) we fail conservatively and keep requiring a word limit
         // rather than silently passing a possibly malformed completion.
-        let selection_type = signature
+        let selection_type = group["responseGroups"].as_array().is_some_and(|rs|
+            rs.iter().any(|r| r["kind"] == "matching" && r["optionBankRef"].is_string())) || signature
             .and_then(|value| value.get("optionAlphabet"))
             .is_some_and(|value| !value.is_null());
         if !selection_type && signature.and_then(|value| value.get("wordLimit")).is_none() {
@@ -2909,6 +2918,7 @@ fn evaluate_group(
     );
     validate_visual_task(
         group,
+        slots,
         task_type,
         task_id,
         anchors.clone(),
@@ -3414,7 +3424,7 @@ fn node_contains_slot_host(node: &Value, host_id: &str, host_type: &str, slot_id
             return true;
         }
     } else if node.get("id").and_then(Value::as_str) == Some(host_id)
-        && node_contains_answer_slot(node, slot_id)
+        && ((host_type == "prompt" && node["type"] == "paragraph") || node_contains_answer_slot(node, slot_id))
     {
         return true;
     }
@@ -3642,6 +3652,7 @@ fn response_option_count(group: &Value, response: &Value) -> usize {
 
 fn validate_visual_task(
     group: &Value,
+    slots: &Map<String, Value>,
     task_type: &str,
     task_id: &str,
     anchors: Vec<Value>,
@@ -3652,7 +3663,7 @@ fn validate_visual_task(
     let has_diagram = stimulus
         .into_iter()
         .flatten()
-        .any(|node| node_contains_type(node, "diagram"));
+        .any(|node| ["diagram", "figure", "image"].iter().any(|kind| node_contains_type(node, kind)));
     let has_table = stimulus
         .into_iter()
         .flatten()
@@ -3695,7 +3706,10 @@ fn validate_visual_task(
             );
         }
     }
-    if diagram_task && has_diagram && !diagram_hotspots_are_closed(group) {
+    let uses_hotspots = group["responseGroups"].as_array().into_iter().flatten()
+        .flat_map(|r| r["slotIds"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str).any(|id| slots.get(id).is_some_and(|s| s["interaction"] == "hotspot" || s["hostType"] == "figure_hotspot"));
+    if diagram_task && has_diagram && uses_hotspots && !diagram_hotspots_are_closed(group) {
         push_issue(
             issues,
             hard_failures,
@@ -4275,7 +4289,7 @@ fn collect_text(nodes: &[Value], out: &mut Vec<String>) {
                 out.push(text.trim().to_string());
             }
         }
-        for key in ["children", "items", "rows", "cells"] {
+        for key in ["children", "items", "rows", "cells", "steps"] {
             if let Some(children) = node.get(key).and_then(Value::as_array) {
                 collect_text(children, out);
             }
