@@ -7,7 +7,7 @@ export interface LlmProfilePublic {
   protocol?: LlmProtocol;
   authMode?: LlmAuthMode;
   authReady?: boolean;
-  chatgpt?: { connected: boolean; sharing: boolean; email?: string; expiresAt?: number };
+  chatgpt?: { connected: boolean; email?: string; expiresAt?: number };
   profileId: string;
   name: string;
   provider: LlmProvider;

@@ -98,7 +98,7 @@ pub(crate) fn save_llm_profile_core(
     if auth_mode == "chatgpt_oauth" && input.api_key.is_some() {
         return Err("chatgpt_api_key_not_allowed".into());
     }
-    if auth_mode == "chatgpt_oauth" && input.enabled && !input.profile_id.as_deref().is_some_and(|id|crate::chatgpt_auth::public_status(id)["sharing"]==true) { return Err("chatgpt_plan_permission_required".into()); }
+    if auth_mode == "chatgpt_oauth" && input.enabled && !input.profile_id.as_deref().is_some_and(|id|crate::chatgpt_auth::public_status(id)["connected"]==true) { return Err("chatgpt_sign_in_required".into()); }
     let profile_id = input
         .profile_id
         .unwrap_or_else(|| format!("profile-{}", Uuid::new_v4().simple()));

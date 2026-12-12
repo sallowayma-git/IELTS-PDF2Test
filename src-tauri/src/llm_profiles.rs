@@ -139,7 +139,7 @@ pub(crate) fn redact_profile_for_ui(root: &Path, mut profile: Value) -> Value {
     if crate::llm_responses::is_oauth(&profile) {
         let status = crate::chatgpt_auth::public_status(&profile_id);
         profile["hasApiKey"] = json!(false);
-        profile["authReady"] = status["sharing"].clone();
+        profile["authReady"] = status["connected"].clone();
         profile["chatgpt"] = status;
         if profile["authReady"] != true { profile["enabled"] = json!(false); }
         if let Some(obj)=profile.as_object_mut() { obj.remove("apiKey"); obj.remove("apiKeySecretRef"); }

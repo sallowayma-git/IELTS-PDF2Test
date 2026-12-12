@@ -38,7 +38,7 @@ it("keeps legacy default and persists an explicit Responses selection", async ()
 
 it("refreshes after async OAuth completion and tests before enabling the connection", async () => {
   const oauth = { ...legacy, profileId: "oauth", protocol: "responses" as const, authMode: "chatgpt_oauth" as const,
-    enabled: false, hasApiKey: false, authReady: true, model: "", baseUrl: "https://api.openai.com/v1", chatgpt: { connected: true, sharing: true, email: "test@example.com" } };
+    enabled: false, hasApiKey: false, authReady: true, model: "", baseUrl: "https://chatgpt.com/backend-api/codex", chatgpt: { connected: true, email: "test@example.com" } };
   vi.mocked(api.startChatGptLogin).mockResolvedValue({ attemptId: "attempt", profileId: "oauth" });
   vi.mocked(api.getChatGptLoginState).mockResolvedValue({ state: "done", profileId: "oauth" });
   vi.mocked(api.listChatGptModels).mockResolvedValue([{ slug: "account-model", displayName: "Account model" }]);
@@ -57,7 +57,20 @@ it("refreshes after async OAuth completion and tests before enabling the connect
   expect(screen.getByTestId("settings-soft-budget")).toBeTruthy();
   fireEvent.click(screen.getByTestId("settings-save-test"));
   await waitFor(() => expect(api.saveLlmProfile).toHaveBeenCalledTimes(2));
-  expect(api.saveLlmProfile).toHaveBeenNthCalledWith(1, expect.objectContaining({ enabled: false, protocol: "responses", authMode: "chatgpt_oauth", apiKey: undefined }));
+  expect(api.saveLlmProfile).toHaveBeenNthCalledWith(1, expect.objectContaining({ enabled: false, protocol: "responses", authMode: "chatgpt_oauth", baseUrl: "https://chatgpt.com/backend-api/codex", apiKey: undefined }));
   expect(api.saveLlmProfile).toHaveBeenNthCalledWith(2, expect.objectContaining({ enabled: true }));
   expect(api.testLlmProfile).toHaveBeenCalledWith("oauth");
+});
+
+it("keeps the active Codex connection visible and skips placeholders when switching to API Key", async () => {
+  vi.mocked(api.listLlmProfiles).mockResolvedValue([
+    { ...legacy, profileId: "profile-local-placeholder", enabled: false },
+    { ...legacy, profileId: "codex", name: "Account", authMode: "chatgpt_oauth", authReady: true }
+  ]);
+  vi.mocked(api.listChatGptModels).mockResolvedValue([{ slug: "model", displayName: "Model" }]);
+  render(<SettingsPage />);
+  await screen.findByTestId("settings-chatgpt-login");
+  fireEvent.change(screen.getByTestId("settings-auth-mode"), { target: { value: "api_key" } });
+  expect(screen.getByText(/当前导入仍使用 Account/)).toBeTruthy();
+  expect((screen.getByTestId("settings-base-url") as HTMLInputElement).value).toBe("https://api.openai.com/v1");
 });

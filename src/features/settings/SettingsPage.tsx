@@ -108,6 +108,7 @@ export function SettingsPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [buildInfo, setBuildInfo] = useState<AppBuildInfo>();
+  const [loginGeneration, setLoginGeneration] = useState(0);
   const [loginAttempt, setLoginAttempt] = useState<string>();
   const [chatGptModels, setChatGptModels] = useState<Array<{ slug: string; displayName: string }>>([]);
   const mounted = useRef(true);
@@ -128,8 +129,8 @@ export function SettingsPage() {
           if (stopped || !mounted.current) return;
           const connected = list.find((p) => p.profileId === status.profileId);
           setProfiles(list);
-          if (connected) { setForm(toForm(connected)); setCloudEnabled(false); }
-          setNotice(connected?.chatgpt?.sharing ? "已连接 ChatGPT，请选择模型并保存测试。" : "已登录，但尚未授权使用 ChatGPT 额度，请重新登录并授权。");
+          if (connected) { setLoginGeneration((v) => v + 1); setForm(toForm(connected)); setCloudEnabled(false); }
+          setNotice(connected?.authReady ? "已连接 Codex，请选择模型并保存测试。" : "未能读取 Codex 登录信息，请重新登录。");
         } else if (status.state === "failed") {
           setError(describeSettingsError(status.error, "ChatGPT 登录未完成，请重试。"));
         }
@@ -150,7 +151,7 @@ export function SettingsPage() {
       setForm((current) => ({ ...current, model: models.some((m) => m.slug === current.model) ? current.model : models[0]?.slug ?? "" }));
     }).catch((caught) => { if (!cancelled) setError(describeSettingsError(caught, "获取 ChatGPT 模型失败。")); });
     return () => { cancelled = true; };
-  }, [form.authMode, form.profileId, form.authReady]);
+  }, [form.authMode, form.profileId, form.authReady, loginGeneration]);
 
   async function loginChatGpt() {
     setError(undefined); setBusy("saving");
@@ -169,7 +170,7 @@ export function SettingsPage() {
       setForm((current) => ({ ...current, authReady: false }));
       setCloudEnabled(false); setChatGptModels([]);
       setProfiles(await listLlmProfiles());
-      setNotice(result.revoked ? "已断开 ChatGPT 连接。" : "本机已断开连接；远程撤销未完成，可在 ChatGPT 用量设置中移除应用授权。");
+      setNotice(result.revoked ? "已断开 ChatGPT 连接。" : "已清除本机 Codex 凭据，未能确认远程撤销。");
     } catch (caught) { setError(describeSettingsError(caught, "断开连接失败。")); }
     finally { setBusy("idle"); }
   }
@@ -314,6 +315,7 @@ export function SettingsPage() {
     }
   }
 
+  const otherActive = profiles.find((p) => p.enabled && p.profileId !== LOCAL_PLACEHOLDER_PROFILE && p.profileId !== form.profileId);
   return (
     <section className="settings-page" data-testid="settings-page">
       <header className="settings-header">
@@ -334,23 +336,24 @@ export function SettingsPage() {
         <label className="settings-field">连接方式
           <select data-testid="settings-auth-mode" value={form.authMode} disabled={busy !== "idle" || Boolean(loginAttempt)} onChange={(event) => {
             const mode = event.target.value as LlmAuthMode;
-            const saved = profiles.find((p) => (p.authMode ?? "api_key") === mode);
+            const saved = activeProfileOf(profiles.filter((p) => (p.authMode ?? "api_key") === mode));
             setForm(saved ? toForm(saved) : { ...blankForm(), authMode: mode, protocol: mode === "chatgpt_oauth" ? "responses" : "chat_completions", model: mode === "chatgpt_oauth" ? "" : "gpt-4.1" });
             setCloudEnabled(Boolean(saved?.enabled)); setTestResult(undefined); setNotice(undefined); setError(undefined);
           }}>
-            <option value="api_key">API Key / 本地模型</option><option value="chatgpt_oauth">ChatGPT 账号</option>
+            <option value="api_key">API Key / 本地模型</option><option value="chatgpt_oauth">ChatGPT 账号（Codex）</option>
           </select>
         </label>
+        {otherActive && <p role="status">当前导入仍使用 {otherActive.name}（{otherActive.authMode === "chatgpt_oauth" ? "Codex 额度" : "API Key / 本地模型"}）。启用新连接后才会切换。</p>}
         {form.authMode === "chatgpt_oauth" ? <div data-testid="settings-chatgpt">
-          <p>{profiles.find((p) => p.profileId === form.profileId)?.chatgpt?.email ?? "使用自己的 ChatGPT 账号"} · {form.authReady ? "已授权使用 ChatGPT 额度" : "尚未授权使用额度"}</p>
+          <p>{profiles.find((p) => p.profileId === form.profileId)?.chatgpt?.email ?? "使用自己的 ChatGPT 账号"} · {form.authReady ? "已登录 Codex" : "尚未登录 Codex"}</p>
           <div className="button-row">
-            <button data-testid="settings-chatgpt-login" disabled={busy !== "idle" || Boolean(loginAttempt)} onClick={() => void loginChatGpt()}>{form.authReady ? "重新登录 ChatGPT" : "Continue with ChatGPT"}</button>
+            <button data-testid="settings-chatgpt-login" disabled={busy !== "idle" || Boolean(loginAttempt)} onClick={() => void loginChatGpt()}>{form.authReady ? "重新登录 Codex" : "使用 ChatGPT 登录 Codex"}</button>
             {loginAttempt ? <button onClick={() => void cancelChatGptLogin(loginAttempt).then(() => { setLoginAttempt(undefined); setNotice("已取消登录。"); }).catch((caught) => setError(describeSettingsError(caught, "取消登录失败。")))}>取消登录</button> : null}
             {form.profileId ? <button disabled={busy !== "idle" || Boolean(loginAttempt)} onClick={() => void disconnectAccount()}>断开连接</button> : null}
             <button onClick={() => void openChatGptUsage().catch((caught) => setError(describeSettingsError(caught, "无法打开用量设置。")))}>管理用量</button>
           </div>
           {loginAttempt ? <p role="status">等待浏览器完成 ChatGPT 授权…</p> : null}
-          <small>使用所选账号授权的 ChatGPT 计划额度；不会自动切换到 API Key 计费。</small>
+          <small>通过 Codex 登录并使用账号的 Codex 额度。浏览器可能显示 Codex CLI，授权后由 PDF2Test 发送请求。不会自动切换到 API Key 计费。</small>
         </div> : null}
         <label className="settings-toggle">
           <input

@@ -29,7 +29,7 @@ pub(crate) fn validate_profile(profile: &Value) -> CommandResult<()> {
                 .as_str()
                 .unwrap_or("")
                 .trim_end_matches('/')
-                != "https://api.openai.com/v1")
+                != crate::chatgpt_auth::API)
     {
         return Err("chatgpt_requires_official_responses_endpoint".into());
     }
@@ -77,7 +77,19 @@ pub(crate) fn encode(chat: &Value, subscription: bool) -> CommandResult<Value> {
     if let Some(format) = chat.get("response_format") {
         body["text"] = json!({"format":format});
     }
-    if !subscription {
+    if subscription {
+        body["instructions"] =
+            json!("Follow the developer instructions and return only the requested result.");
+        body["tool_choice"] = json!("auto");
+        body["parallel_tool_calls"] = json!(true);
+        if chat
+            .get("reasoning_effort")
+            .and_then(Value::as_str)
+            .is_some_and(|e| e != "none")
+        {
+            body["include"] = json!(["reasoning.encrypted_content"]);
+        }
+    } else {
         if let Some(cap) = chat.get("max_tokens") {
             body["max_output_tokens"] = cap.clone();
         }
@@ -113,7 +125,7 @@ pub(crate) fn normalize(response: &Value) -> CommandResult<Value> {
         .as_array()
         .ok_or("llm_responses_output_missing")?
     {
-        if item["type"] != "message" {
+        if item["type"] != "message" || item["phase"] == "commentary" {
             continue;
         }
         for part in item["content"]
@@ -186,6 +198,9 @@ mod tests {
         let oauth = encode(&chat, true).unwrap();
         assert!(oauth.get("max_output_tokens").is_none());
         assert!(oauth.get("temperature").is_none());
+        assert!(oauth["instructions"].is_string());
+        assert_eq!(oauth["stream"], true);
+        assert_eq!(oauth["store"], false);
         assert_eq!(oauth["input"][0]["role"], "developer");
     }
     #[test]
@@ -195,7 +210,7 @@ mod tests {
             true
         )
         .is_err());
-        let response = json!({"status":"completed","usage":{"input_tokens":12,"output_tokens":3,"total_tokens":15},"output":[{"type":"reasoning","summary":[{"text":"private"}]},{"type":"message","content":[{"type":"output_text","text":"{}"}]}]});
+        let response = json!({"status":"completed","usage":{"input_tokens":12,"output_tokens":3,"total_tokens":15},"output":[{"type":"message","phase":"commentary","content":[{"type":"output_text","text":"Checking"}]},{"type":"reasoning","summary":[{"text":"private"}]},{"type":"message","content":[{"type":"output_text","text":"{}"}]}]});
         let stream = format!(
             "data: {}\r\n\r\n",
             json!({"type":"response.completed","response":response})

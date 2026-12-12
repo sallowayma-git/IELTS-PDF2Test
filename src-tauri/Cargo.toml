@@ -52,3 +52,6 @@ codegen-units = 1
 # bypasses those boundaries and closes the entire app in production only.
 panic = "unwind"
 strip = true
+
+[dev-dependencies]
+rsa = "0.9"

@@ -1828,7 +1828,7 @@ async fn disconnect_chatgpt(profile_id: String, app: AppHandle) -> CommandResult
 #[tauri::command]
 async fn open_chatgpt_usage(app: AppHandle) -> CommandResult<()> {
     use tauri_plugin_opener::OpenerExt;
-    app.opener().open_url("https://chatgpt.com/settings/usage",None::<&str>).map_err(|_|"chatgpt_browser_open_failed".into())
+    app.opener().open_url("https://chatgpt.com/codex/settings/usage",None::<&str>).map_err(|_|"chatgpt_browser_open_failed".into())
 }
 
 #[tauri::command]

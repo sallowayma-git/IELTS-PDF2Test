@@ -56,7 +56,9 @@ function publishCheckMessage(raw: string): string | undefined {
 }
 
 function classify(raw: string): { category: UserErrorCategory; userMessage?: string } {
-  if (raw.includes("subscription_sharing_usage_limit_exceeded")) return { category: "not_ready", userMessage: "此应用的 ChatGPT 可用额度已达上限。请在设置中管理用量，恢复后重新测试连接。" };
+  if (raw.includes("chatgpt_callback_bind_failed")) return { category: "runtime", userMessage: "Codex 登录需要本机 1455 端口。请结束其他正在进行的登录后重试。" };
+  if (raw.includes("chatgpt_models_empty")) return { category: "not_ready", userMessage: "当前账号没有可用的 Codex 模型，请检查账号和工作区。" };
+  if (raw.includes("usage_limit_reached") || raw.includes("subscription_sharing_usage_limit_exceeded")) return { category: "not_ready", userMessage: "此应用的 ChatGPT 可用额度已达上限。请在设置中管理用量，恢复后重新测试连接。" };
   if (raw.includes("subscription_sharing_user_not_eligible")) return { category: "permission", userMessage: "当前 ChatGPT 账号或工作区暂不支持向此应用提供额度，请检查所选账号。" };
   if (raw.includes("chatgpt_sign_in_required")) return { category: "permission", userMessage: "ChatGPT 授权已失效，请到设置中重新登录。" };
   if (raw.includes("chatgpt_plan_permission_required")) return { category: "permission", userMessage: "尚未授权使用 ChatGPT 额度，请重新登录并允许额度使用。" };

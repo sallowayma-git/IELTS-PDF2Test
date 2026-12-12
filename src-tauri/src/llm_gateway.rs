@@ -1279,7 +1279,7 @@ fn openai_post(profile: &Value, api_key: Option<&str>, mut body: Value) -> Comma
         match result {
             Ok(payload) => return Ok(payload),
             Err(error) => {
-                if crate::llm_responses::is_oauth(profile) && error.contains("subscription_sharing_usage_limit_exceeded") {
+                if crate::llm_responses::is_oauth(profile) && (error.contains("usage_limit_reached") || error.contains("subscription_sharing_usage_limit_exceeded")) {
                     crate::chatgpt_auth::pause(profile["profileId"].as_str().unwrap_or_default());
                 }
                 let retryable = is_retryable_llm_http_error(&error);
@@ -1302,7 +1302,7 @@ fn openai_post(profile: &Value, api_key: Option<&str>, mut body: Value) -> Comma
 }
 
 fn is_retryable_llm_http_error(error: &str) -> bool {
-    if error.contains("subscription_sharing_usage_limit_exceeded") { return false; }
+    if error.contains("usage_limit_reached") || error.contains("subscription_sharing_usage_limit_exceeded") { return false; }
     if error.starts_with("llm_http_timeout:")
         || error.starts_with("llm_http_connect_failed:")
         || error.starts_with("llm_http_body_failed:")
@@ -1371,13 +1371,16 @@ fn openai_post_once(
         .post(endpoint)
         .header("content-type", "application/json")
         .body(body.to_vec());
-    let oauth_token = if crate::llm_responses::is_oauth(profile) {
-        Some(crate::chatgpt_auth::access_token(profile["profileId"].as_str().ok_or("chatgpt_profile_missing")?, None)?)
-    } else { None };
-    if let Some(secret) = oauth_token.as_deref().or(api_key).filter(|value| !value.trim().is_empty()) {
+    // Clone before signing so a 401 retry never carries both bearer tokens.
+    let mut retry = None;
+    if crate::llm_responses::is_oauth(profile) {
+        let unsigned = request.try_clone().ok_or("llm_request_clone_failed")?;
+        let (signed, token) = crate::chatgpt_auth::inference_request(request, profile, None)?;
+        request = signed;
+        retry = Some((unsigned, token));
+    } else if let Some(secret) = api_key.filter(|value| !value.trim().is_empty()) {
         request = request.bearer_auth(secret);
     }
-    let retry_request = request.try_clone();
     let mut response = request.timeout(timeout.saturating_sub(started.elapsed()).max(Duration::from_millis(1))).send().map_err(|error| {
         if error.is_timeout() {
             format!("llm_http_timeout:{}", error)
@@ -1388,13 +1391,13 @@ fn openai_post_once(
         }
     })?;
     if response.status().as_u16() == 401 {
-        if let Some(rejected) = oauth_token.as_deref() {
+        if let Some((unsigned, rejected)) = retry {
             drop(response);
             with_trace(|trace| trace.attempts.push(json!({"httpStatus":401,"error":"chatgpt_refresh_after_401"})));
-            let token = crate::chatgpt_auth::access_token(profile["profileId"].as_str().ok_or("chatgpt_profile_missing")?, Some(rejected))?;
+            let (signed, _) = crate::chatgpt_auth::inference_request(unsigned, profile, Some(&rejected))?;
             let remaining = timeout.saturating_sub(started.elapsed());
             if remaining.is_zero() { return Err("llm_timeout_budget_exhausted".into()); }
-            response = retry_request.ok_or("llm_request_clone_failed")?.bearer_auth(token).timeout(remaining).send().map_err(|_| "chatgpt_retry_network_failed")?;
+            response = signed.timeout(remaining).send().map_err(|_| "chatgpt_retry_network_failed")?;
             with_trace(|trace| trace.request_bytes = trace.request_bytes.saturating_add(body.len() as u64));
         }
     }
@@ -5597,6 +5600,11 @@ mod tests {
         assert_eq!(openai_chat_completions_endpoint(&profile).unwrap(),"https://example.com/v1/responses");
         let invalid=json!({"provider":"OpenAiCompatible","protocol":"responses","authMode":"chatgpt_oauth","baseUrl":"https://example.com/v1"});
         assert!(openai_chat_completions_endpoint(&invalid).unwrap_err().contains("official"));
+        let mut codex=invalid.clone();
+        codex["baseUrl"]=json!("https://api.openai.com/v1");
+        assert!(openai_chat_completions_endpoint(&codex).is_err());
+        codex["baseUrl"]=json!(crate::chatgpt_auth::API);
+        assert_eq!(openai_chat_completions_endpoint(&codex).unwrap(),"https://chatgpt.com/backend-api/codex/responses");
         let legacy=json!({"provider":"OpenAiCompatible","baseUrl":"https://example.com/v1"});
         assert_eq!(openai_chat_completions_endpoint(&legacy).unwrap(),"https://example.com/v1/chat/completions");
         std::fs::remove_dir_all(root).unwrap();

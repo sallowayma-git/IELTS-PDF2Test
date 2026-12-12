@@ -79,9 +79,7 @@ try {
     const profiles = await invoke('list_llm_profiles'); const profile = profiles.find(p => p.enabled && p.profileId !== 'profile-local-placeholder');
     assert.equal(profile.protocol, protocol);
     const firstRequest = report.requests.length;
-    await session.clickSelector('[data-testid="nav-library"]');
-    await session.waitFor(`!!document.querySelector('[data-testid="library-import"]')`);
-    await session.clickSelector('[data-testid="library-import"]');
+    await session.clickSelector('[data-testid="nav-import"]');
     await session.waitFor(`!!document.querySelector('[data-testid="import-pick-files"]')`);
     await session.clickSelectorWhenStable('[data-testid="import-pick-files"]');
     await session.waitFor(`document.querySelectorAll('[data-testid="import-picked-files"] li').length===1`);
