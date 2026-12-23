@@ -509,7 +509,7 @@ fn parse_pdf_with_rust_text_extractor(
                     .or_insert_with(|| json!([]));
                 if let Some(items) = warnings.as_array_mut() {
                     items.push(json!(format!(
-                        "GEOMETRY_PIPELINE_UNAVAILABLE: legacy text-layer fallback used; structure requires review: {}",
+                        "GEOMETRY_PIPELINE_UNAVAILABLE: 版面解析不可用，本次只提取了纯文本，题号、选项、分栏和表格结构可能错乱，请人工核对。legacy text-layer fallback used; structure requires review: {}",
                         geometry_failure
                     )));
                 }
@@ -531,7 +531,7 @@ fn parse_pdf_with_text_layer(
     output_path: &Path,
     mode: &str,
 ) -> CommandResult<Value> {
-    let extracted_pages = pdf_extract::extract_text_by_pages(upload_path)
+    let extracted_pages = crate::pdf_geometry::extract_text_by_pages_guarded(upload_path)
         .map_err(|error| format!("rust_pdf_extract_failed:{}", error))?;
     let mut warnings = Vec::<String>::new();
     let mut block_counter = 1usize;
@@ -555,7 +555,7 @@ fn parse_pdf_with_text_layer(
             .enumerate()
             .map(|(page_index, page_text)| {
                 let page_number = page_index + 1;
-                let mut chunks = semantic_text_chunks(page_text);
+                let mut chunks = semantic_text_chunks(&crate::pdf_geometry::expand_ligatures(page_text));
                 if chunks.is_empty() {
                     warnings.push(format!(
                         "page {} has no extractable text; OCR/manual review required",

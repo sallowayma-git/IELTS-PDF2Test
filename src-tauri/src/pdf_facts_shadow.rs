@@ -850,7 +850,11 @@ fn extract_pdf_facts_shadow_internal(
         source.file_id.clone(),
         source.sha256.clone(),
     );
-    pdf_extract::output_doc(&document, &mut collector)
+    // pdf_extract panics on some malformed fonts/content streams.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        pdf_extract::output_doc(&document, &mut collector)
+    }))
+    .map_err(|_| "pdf_facts_shadow_extract_failed:pdf_text_extractor_panicked".to_string())?
         .map_err(|error| format!("pdf_facts_shadow_extract_failed:{}", error))?;
 
     let mut pages = collector

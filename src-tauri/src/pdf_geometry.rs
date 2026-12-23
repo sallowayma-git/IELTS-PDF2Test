@@ -35,14 +35,14 @@ fn pdfium_instance() -> Result<MutexGuard<'static, Result<Pdfium, String>>, Stri
     let guard = cached
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if guard.is_err() {
-        return Err("pdfium_bind_failed_global".to_string());
+    if let Err(error) = guard.as_ref() {
+        return Err(format!("pdfium_bind_failed_global:{error}"));
     }
     Ok(guard)
 }
 
-/// Resolve the native pdfium library path, trying env override, the exe
-/// directory, a platform resources folder, and finally the system library.
+/// Resolve the native pdfium library path, trying env override, the bundled
+/// resource directories, and finally the system library.
 pub(crate) fn pdfium_library_path() -> Option<PathBuf> {
     if let Ok(spec) = std::env::var("EPIC8_PDFIUM_LIB") {
         let candidate = PathBuf::from(spec);
@@ -50,47 +50,29 @@ pub(crate) fn pdfium_library_path() -> Option<PathBuf> {
             return Some(candidate);
         }
     }
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf));
-    if let Some(dir) = exe_dir.as_ref() {
-        // Directly next to the exe.
-        let direct = dir.join(Pdfium::pdfium_platform_library_name());
-        if direct.exists() {
-            return Some(direct);
-        }
-        // A platform-tagged resources folder.
-        if let Some(folder) = platform_pdfium_folder(dir) {
-            let candidate = folder.join(Pdfium::pdfium_platform_library_name());
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
-        // Common resources sub-directories produced by Tauri bundling.
-        for sub in ["resources", "../resources"] {
-            let candidate = dir.join(sub).join(Pdfium::pdfium_platform_library_name());
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
-    }
+    let mut bases = crate::environment::runtime_resource_base_dirs();
     // Developer/test trees: `npm run fetch:pdfium` installs the library next
     // to the crate manifest (`src-tauri/lib/pdfium-<platform>/`). Cargo test
     // binaries live under `target/debug/deps/`, which the exe-relative probes
-    // above cannot see, so fall back to the manifest directory when Cargo
-    // exposed it at runtime (dev/test only; packaged apps resolve via the exe).
+    // cannot see, so fall back to the manifest directory when Cargo exposed
+    // it at runtime (dev/test only).
     if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
-        if let Some(folder) = platform_pdfium_folder(Path::new(&manifest_dir)) {
-            let candidate = folder.join(Pdfium::pdfium_platform_library_name());
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
+        bases.push(PathBuf::from(manifest_dir));
     }
-    None
+    pdfium_candidates(&bases)
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
-fn platform_pdfium_folder(base: &Path) -> Option<PathBuf> {
+fn pdfium_candidates(bases: &[PathBuf]) -> Vec<PathBuf> {
+    let name = Pdfium::pdfium_platform_library_name();
+    bases
+        .iter()
+        .flat_map(|base| [base.join(&name), platform_pdfium_folder(base).join(&name)])
+        .collect()
+}
+
+fn platform_pdfium_folder(base: &Path) -> PathBuf {
     let folder = if cfg!(target_os = "windows") {
         "pdfium-windows"
     } else if cfg!(target_os = "macos") {
@@ -98,7 +80,18 @@ fn platform_pdfium_folder(base: &Path) -> Option<PathBuf> {
     } else {
         "pdfium-linux"
     };
-    Some(base.join("lib").join(folder))
+    base.join("lib").join(folder)
+}
+
+/// `pdf_extract` panics (rather than returning an error) on a number of
+/// malformed or unusual fonts and content streams.
+pub(crate) fn extract_text_by_pages_guarded(
+    path: impl AsRef<Path>,
+) -> Result<Vec<String>, String> {
+    let path = path.as_ref();
+    std::panic::catch_unwind(|| pdf_extract::extract_text_by_pages(path))
+        .map_err(|_| "pdf_text_extractor_panicked".to_string())?
+        .map_err(|error| error.to_string())
 }
 
 /// Bind to the native pdfium library. Falls back to the system library if no
@@ -128,6 +121,9 @@ struct CharWithOrigin {
     glyph_right: Option<f32>,
     /// Scaled font size in points, when known.
     font_size: Option<f32>,
+    /// True for spaces pdfium synthesised from a positional gap, as opposed to
+    /// space characters actually present in the content stream.
+    generated: bool,
 }
 
 impl CharWithOrigin {
@@ -139,6 +135,7 @@ impl CharWithOrigin {
         y: 0.0,
         glyph_right: None,
         font_size: None,
+        generated: false,
     };
 }
 
@@ -216,12 +213,21 @@ pub(crate) fn parse_pdf_with_pdfium(
     // of the previous page's last section.
     let mut prev_page_last_section: Option<(u8, Vec<f32>, usize)> = None;
 
-    for (page_index, page) in document.pages().iter().enumerate() {
-        let page_number = page_index + 1;
-        let page_width = page.width().value;
-        let page_height = page.height().value;
+    let mut page_texts = document
+        .pages()
+        .iter()
+        .map(|page| collect_page_text(&page))
+        .collect::<Vec<_>>();
+    // Running headers/footers are only recognisable across pages.
+    let removed_repeated_lines = strip_repeated_edge_lines(&mut page_texts);
 
-        let chars = collect_chars_with_origin(&page);
+    for (page_index, page_text) in page_texts.into_iter().enumerate() {
+        let page_number = page_index + 1;
+        let page_width = page_text.width;
+        let page_height = page_text.height;
+        warnings.extend(page_text_warnings(page_number, &page_text));
+
+        let chars = page_text.chars;
         if chars.is_empty() {
             warnings.push(format!(
                 "page {} has no extractable text; OCR/manual review required",
@@ -355,6 +361,7 @@ pub(crate) fn parse_pdf_with_pdfium(
             "geometryAuthoritative": true,
             "degradedFallback": false,
             "warnings": warnings,
+            "removedRepeatedLines": removed_repeated_lines,
             "sourceFileId": source.file_id,
             "sourceStoredName": source.stored_name
         }
@@ -363,42 +370,282 @@ pub(crate) fn parse_pdf_with_pdfium(
     Ok(ir)
 }
 
+/// One page's text in DISPLAY space (page rotation applied), origin
+/// bottom-left, plus the evidence needed for page-level warnings.
+struct PageText {
+    chars: Vec<CharWithOrigin>,
+    width: f32,
+    height: f32,
+    glyph_total: usize,
+    glyph_unmapped: usize,
+    /// Fraction of the page area covered by raster images.
+    image_coverage: f32,
+}
+
+/// Map a point from unrotated PDF user space into the displayed page, for a
+/// clockwise `/Rotate` of `rotation` degrees. `width`/`height` are the
+/// unrotated page dimensions.
+fn to_display_point(rotation: u16, width: f32, height: f32, x: f32, y: f32) -> (f32, f32) {
+    match rotation {
+        90 => (y, width - x),
+        180 => (width - x, height - y),
+        270 => (height - y, x),
+        _ => (x, y),
+    }
+}
+
+fn is_unmapped_glyph(ch: char) -> bool {
+    matches!(ch, '\0' | '\u{FFFD}' | '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFD}')
+}
+
 /// Collect every text character on the page together with its origin
-/// coordinates. pdfium's `PdfPageTextChar::origin_x()/origin_y()` return the
-/// glyph's pen position in PDF user-space points.
-fn collect_chars_with_origin(page: &PdfPage) -> Vec<CharWithOrigin> {
+/// coordinates (the glyph's pen position), in display space.
+fn collect_page_text(page: &PdfPage) -> PageText {
+    let width = page.width().value;
+    let height = page.height().value;
+    let declared_rotation: u16 = match page.rotation() {
+        Ok(PdfPageRenderRotation::Degrees90) => 90,
+        Ok(PdfPageRenderRotation::Degrees180) => 180,
+        Ok(PdfPageRenderRotation::Degrees270) => 270,
+        _ => 0,
+    };
+    let image_area: f32 = page
+        .objects()
+        .iter()
+        .filter(|object| object.object_type() == PdfPageObjectType::Image)
+        .filter_map(|object| object.bounds().ok())
+        .map(|bounds| {
+            let rect = bounds.to_rect();
+            (rect.width().value * rect.height().value).abs()
+        })
+        .sum();
+    let mut result = PageText {
+        chars: Vec::new(),
+        width,
+        height,
+        glyph_total: 0,
+        glyph_unmapped: 0,
+        image_coverage: image_area / (width * height).max(1.0),
+    };
     let text = match page.text() {
         Ok(text) => text,
-        Err(_) => return Vec::new(),
+        Err(_) => return result,
     };
-    let mut chars = Vec::new();
-    for char_obj in text.chars().iter() {
-        let Some(ch) = char_obj.unicode_char() else {
-            continue;
-        };
+    // Apply `/Rotate` only when most glyphs are drawn to read upright after it.
+    // Some producers set the flag on pages whose text is laid out in user
+    // space; rotating those would turn every line vertical.
+    let baselines = text
+        .chars()
+        .iter()
+        .map(|char_obj| baseline_angle(&char_obj))
+        .collect::<Vec<_>>();
+    let agreeing = baselines
+        .iter()
+        .flatten()
+        .filter(|angle| ((*angle + 45.0) / 90.0) as u16 % 4 * 90 == declared_rotation)
+        .count();
+    let rotation = if agreeing * 2 > baselines.len() {
+        declared_rotation
+    } else {
+        0
+    };
+    let (raw_width, raw_height) = if declared_rotation == 90 || declared_rotation == 270 {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let mut diagonal = Vec::new();
+    for (char_index, char_obj) in text.chars().iter().enumerate() {
+        let decoded = char_obj.unicode_char();
         // pdfium can emit CR/LF as part of the text stream; skip line-break
         // control characters so they don't pollute block text.
-        if ch == '\r' || ch == '\n' || ch == '\t' {
+        if matches!(decoded, Some('\r' | '\n' | '\t')) {
             continue;
         }
-        let x = char_obj.origin_x().map(|p| p.value).unwrap_or(0.0);
-        let y = char_obj.origin_y().map(|p| p.value).unwrap_or(0.0);
+        if !decoded.is_some_and(char::is_whitespace) {
+            result.glyph_total += 1;
+            if decoded.is_none_or(is_unmapped_glyph) {
+                result.glyph_unmapped += 1;
+            }
+        }
+        let Some(mut ch) = decoded else {
+            continue;
+        };
+        // pdfium reports a line-end hyphen as U+0002.
+        if ch == '\u{2}' {
+            ch = '-';
+        }
+        let raw_x = char_obj.origin_x().map(|p| p.value).unwrap_or(0.0);
+        let raw_y = char_obj.origin_y().map(|p| p.value).unwrap_or(0.0);
+        let (x, y) = to_display_point(rotation, raw_width, raw_height, raw_x, raw_y);
         let glyph_right = char_obj
             .loose_bounds()
             .ok()
-            .map(|bounds| bounds.right().value)
+            .map(|bounds| {
+                let a = to_display_point(
+                    rotation,
+                    raw_width,
+                    raw_height,
+                    bounds.left().value,
+                    bounds.bottom().value,
+                );
+                let b = to_display_point(
+                    rotation,
+                    raw_width,
+                    raw_height,
+                    bounds.right().value,
+                    bounds.top().value,
+                );
+                a.0.max(b.0)
+            })
             .filter(|right| right.is_finite() && *right >= x);
         let font_size =
             Some(char_obj.scaled_font_size().value).filter(|size| size.is_finite() && *size > 0.0);
-        chars.push(CharWithOrigin {
+        // Diagonal glyphs are watermarks; upright and 90-degree text stays.
+        diagonal.push(
+            !ch.is_whitespace()
+                && baselines
+                    .get(char_index)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|angle| (10.0..=80.0).contains(&angle.rem_euclid(90.0))),
+        );
+        result.chars.push(CharWithOrigin {
             ch,
             x,
             y,
             glyph_right,
             font_size,
+            generated: char_obj.is_generated().unwrap_or(false),
         });
     }
-    chars
+    // Only on an otherwise upright page: a wholly skewed page keeps its text.
+    let diagonal_count = diagonal.iter().filter(|value| **value).count();
+    let inked = result
+        .chars
+        .iter()
+        .filter(|c| !c.ch.is_whitespace())
+        .count();
+    if diagonal_count * 2 < inked {
+        let mut flags = diagonal.iter();
+        result.chars.retain(|_| !*flags.next().unwrap_or(&false));
+    }
+    result
+}
+
+/// Counter-clockwise baseline direction of a glyph, in degrees `0..360`. Taken
+/// from the text matrix because pdfium's char angle also reports the shear of
+/// synthetic italics.
+fn baseline_angle(char_obj: &PdfPageTextChar) -> Option<f32> {
+    let matrix = char_obj.text_object().ok()?.matrix().ok()?;
+    Some(matrix.b().atan2(matrix.a()).to_degrees().rem_euclid(360.0))
+}
+
+fn collect_chars_with_origin(page: &PdfPage) -> Vec<CharWithOrigin> {
+    collect_page_text(page).chars
+}
+
+/// Non-fatal page evidence that the extracted text cannot be trusted. The
+/// "OCR/manual review required" phrase routes the file to vision rescue.
+fn page_text_warnings(page_number: usize, page: &PageText) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if page.glyph_total >= 20 && page.glyph_unmapped * 20 > page.glyph_total {
+        warnings.push(format!(
+            "page {} has {} of {} glyphs without a usable character mapping; text may be incomplete or garbled; OCR/manual review required",
+            page_number, page.glyph_unmapped, page.glyph_total
+        ));
+    }
+    let letters = page
+        .chars
+        .iter()
+        .filter(|c| c.ch.is_alphabetic())
+        .take(40)
+        .count();
+    // An entirely empty page already gets its own warning.
+    if !page.chars.is_empty() && letters < 40 && page.image_coverage >= 0.5 {
+        warnings.push(format!(
+            "page {} has little readable text but is mostly an image (likely scanned); OCR/manual review required",
+            page_number
+        ));
+    }
+    warnings
+}
+
+/// Remove running headers/footers: a line in the top or bottom 7% of the page
+/// that recurs (digits normalised) at the same height on at least 3 pages.
+/// Exam structure headings are never removed. Returns the removed line texts.
+fn strip_repeated_edge_lines(pages: &mut [PageText]) -> Vec<String> {
+    use std::collections::{BTreeMap, BTreeSet, HashSet};
+    type Occurrence = (usize, f32, Vec<CharWithOrigin>);
+    let mut lines: BTreeMap<String, Vec<Occurrence>> = BTreeMap::new();
+    for (page_index, page) in pages.iter().enumerate() {
+        let edge = page.height * 0.07;
+        for row in build_raw_rows(&page.chars, estimate_y_tolerance(&page.chars)) {
+            let y = row.iter().map(|c| c.y).sum::<f32>() / row.len() as f32;
+            if y > edge && y < page.height - edge {
+                continue;
+            }
+            let key = row
+                .iter()
+                .filter(|c| !c.ch.is_whitespace())
+                .map(|c| {
+                    if c.ch.is_ascii_digit() {
+                        '#'
+                    } else {
+                        c.ch.to_ascii_lowercase()
+                    }
+                })
+                .collect::<String>();
+            if !key.is_empty() && !is_protected_edge_line(&key) {
+                lines.entry(key).or_default().push((page_index, y, row));
+            }
+        }
+    }
+    let mut removed = Vec::new();
+    let mut doomed: HashSet<(usize, u32, u32, char)> = HashSet::new();
+    for occurrences in lines.values() {
+        for (page_index, y, row) in occurrences {
+            let pages_at_height = occurrences
+                .iter()
+                .filter(|(_, other, _)| (other - y).abs() <= 8.0)
+                .map(|(index, _, _)| *index)
+                .collect::<BTreeSet<_>>();
+            if pages_at_height.len() < 3 {
+                continue;
+            }
+            removed.push(row.iter().map(|c| c.ch).collect::<String>());
+            doomed.extend(
+                row.iter()
+                    .map(|c| (*page_index, c.x.to_bits(), c.y.to_bits(), c.ch)),
+            );
+        }
+    }
+    for (page_index, page) in pages.iter_mut().enumerate() {
+        page.chars
+            .retain(|c| !doomed.contains(&(page_index, c.x.to_bits(), c.y.to_bits(), c.ch)));
+    }
+    removed.sort();
+    removed.dedup();
+    removed
+}
+
+/// `key` is lowercase, whitespace-free, with digits replaced by `#`.
+fn is_protected_edge_line(key: &str) -> bool {
+    [
+        "readingpassage",
+        "question",
+        "passage",
+        "part",
+        "test#",
+        "section",
+        "answer",
+        "listening",
+        "writingtask",
+    ]
+    .iter()
+    .any(|prefix| key.starts_with(prefix))
+        || key.contains("__")
+        || key.contains("...")
 }
 
 fn estimate_y_tolerance(chars: &[CharWithOrigin]) -> f32 {
@@ -486,7 +733,7 @@ fn line_bbox(line: &[CharWithOrigin], y_tol: f32) -> [f32; 4] {
 /// lowercase continuation is a compound-word join rather than a list/range
 /// separator.  Keep the rule deliberately narrow so `A - B` remains spaced.
 fn canonicalize_extracted_line_text(text: &str) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed = expand_ligatures(&text.split_whitespace().collect::<Vec<_>>().join(" "));
     let chars = collapsed.chars().collect::<Vec<_>>();
     let mut output = String::with_capacity(collapsed.len());
     let mut index = 0usize;
@@ -535,6 +782,34 @@ fn canonicalize_extracted_line_text(text: &str) -> String {
     }
 
     output
+}
+
+pub(crate) fn expand_ligatures(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\u{FB00}' => out.push_str("ff"),
+            '\u{FB01}' => out.push_str("fi"),
+            '\u{FB02}' => out.push_str("fl"),
+            '\u{FB03}' => out.push_str("ffi"),
+            '\u{FB04}' => out.push_str("ffl"),
+            '\u{FB05}' | '\u{FB06}' => out.push_str("st"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Stand-in that shields a real spaced dash from hyphen re-joining.
+const SPACED_DASH: char = '\u{1}';
+
+/// A `-` next to a space character from the content stream is a dash or
+/// suspended hyphen (`cities - especially`, `short- and`), not a compound split by positional gaps.
+fn is_spaced_dash(line: &[CharWithOrigin], index: usize) -> bool {
+    let real_space = |c: &CharWithOrigin| c.ch == ' ' && !c.generated;
+    line[index].ch == '-'
+        && index > 0
+        && (real_space(&line[index - 1]) || line.get(index + 1).is_some_and(real_space))
 }
 
 fn line_split_gap(line: &[CharWithOrigin], split_x: f32) -> Option<f32> {
@@ -2210,7 +2485,7 @@ fn build_lines_within_column_refined(
         let gap_threshold = line_word_gap_threshold(&line);
         let mut words: Vec<String> = Vec::new();
         let mut prev: Option<&CharWithOrigin> = None;
-        for ch in &line {
+        for (index, ch) in line.iter().enumerate() {
             let start_new = match prev {
                 Some(previous) => {
                     ch.x - previous.x > gap_threshold || glyph_gap_is_word_space(previous, ch)
@@ -2220,15 +2495,60 @@ fn build_lines_within_column_refined(
             if start_new {
                 words.push(String::new());
             }
-            words.last_mut().unwrap().push(ch.ch);
+            let glyph = if is_spaced_dash(&line, index) {
+                SPACED_DASH
+            } else {
+                ch.ch
+            };
+            words.last_mut().unwrap().push(glyph);
             prev = Some(ch);
         }
         result.push((
-            canonicalize_extracted_line_text(&words.join(" ")),
+            canonicalize_extracted_line_text(&words.join(" ")).replace(SPACED_DASH, "-"),
             line_bbox(&line, y_tol),
         ));
     }
     result
+}
+
+/// Leading list marker of a line: a question number (`14`, `(14)`, `14.`) or
+/// an option letter A-H, followed by a space.
+fn leading_list_marker(text: &str) -> Option<(bool, u32)> {
+    let first = text.split_whitespace().next()?;
+    if first.len() == text.trim().len() {
+        return None;
+    }
+    let token = first
+        .trim_start_matches('(')
+        .trim_end_matches(['.', ')', '、']);
+    if (1..=2).contains(&token.len()) && token.chars().all(|c| c.is_ascii_digit()) {
+        return token.parse().ok().map(|value| (true, value));
+    }
+    match token.as_bytes() {
+        [letter @ b'A'..=b'H'] => Some((false, u32::from(*letter))),
+        _ => None,
+    }
+}
+
+/// Lines that open a list item. A marker alone is not enough ("A farmer",
+/// "20 miles"): a nearby line at the same left edge must carry the previous or
+/// next marker in sequence.
+fn sequential_marker_breaks(lines: &[(String, [f32; 4])]) -> Vec<bool> {
+    let markers = lines
+        .iter()
+        .map(|(text, bbox)| leading_list_marker(text).map(|marker| (marker, bbox[0])))
+        .collect::<Vec<_>>();
+    (0..markers.len())
+        .map(|index| {
+            let Some(((numeric, value), left)) = markers[index] else {
+                return false;
+            };
+            let window = index.saturating_sub(6)..(index + 7).min(markers.len());
+            markers[window].iter().flatten().any(|((kind, other), x)| {
+                *kind == numeric && other.abs_diff(value) == 1 && (x - left).abs() <= 6.0
+            })
+        })
+        .collect()
 }
 
 /// Merge consecutive lines into paragraph-ish blocks when the vertical gap
@@ -2306,7 +2626,16 @@ fn group_lines_into_blocks_with_short_tails(
         }
 
         fn push_line(&mut self, text: &str, bbox: [f32; 4]) {
-            self.text = format!("{} {}", self.text, text);
+            // A line wrapped at a hyphen continues the same word: keep the
+            // hyphen (it may belong to a compound) but add no space.
+            let next_word = text.split_whitespace().next().unwrap_or_default();
+            let mut tail = self.text.chars().rev();
+            let glue = tail.next() == Some('-')
+                && tail.next().is_some_and(char::is_alphabetic)
+                && text.starts_with(char::is_lowercase)
+                && !matches!(next_word, "and" | "or" | "to" | "nor");
+            let separator = if glue { "" } else { " " };
+            self.text = format!("{}{separator}{text}", self.text);
             self.bbox = [
                 self.bbox[0].min(bbox[0]),
                 self.bbox[1].min(bbox[1]),
@@ -2320,8 +2649,9 @@ fn group_lines_into_blocks_with_short_tails(
         }
     }
 
+    let marker_breaks = sequential_marker_breaks(lines);
     let mut groups: Vec<GroupStats> = Vec::new();
-    for (text, bbox) in lines {
+    for (line_index, (text, bbox)) in lines.iter().enumerate() {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             continue;
@@ -2360,6 +2690,7 @@ fn group_lines_into_blocks_with_short_tails(
                     && ((merge_short_tails && aligned_short_line)
                         || (center_delta <= center_tol && width_delta <= width_tol))
                     && !looks_like_hard_line_break(trimmed)
+                    && !marker_breaks[line_index]
                     && !prev.text.trim_end().ends_with(':')
             }
             None => false,
@@ -4876,6 +5207,7 @@ mod tests {
                     y: 700.0,
                     glyph_right: Some(x + 5.0),
                     font_size: Some(10.0),
+                    generated: false,
                 });
                 x += 5.0;
             }
@@ -4894,6 +5226,7 @@ mod tests {
                 y: 700.0,
                 glyph_right: Some(x + 5.0),
                 font_size: Some(10.0),
+                generated: false,
             });
             x += advance;
         }
@@ -4982,5 +5315,278 @@ mod tests {
         for diff in &whitespace_diffs {
             eprintln!("  {diff}");
         }
+    }
+}
+
+/// End-to-end over real PDFium with tiny hand-written PDFs.
+#[cfg(test)]
+mod generated_pdf_tests {
+    use super::*;
+
+    /// Build a PDF from `(content_stream, rotate)` pages. Every page shares
+    /// Helvetica as `/F1` and a 1x1 grey image as `/Im0`.
+    fn build_pdf(pages: &[(String, u16)]) -> Vec<u8> {
+        let kids = (0..pages.len())
+            .map(|i| format!("{} 0 R", 5 + i * 2))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+            "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\nx\nendstream".to_string(),
+        ];
+        for (index, (content, rotate)) in pages.iter().enumerate() {
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate {rotate} /Resources << /Font << /F1 3 0 R >> /XObject << /Im0 4 0 R >> >> /Contents {} 0 R >>",
+                6 + index * 2
+            ));
+            objects.push(format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ));
+        }
+        let mut out = b"%PDF-1.5\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{object}\nendobj\n", index + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            out.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .bytes(),
+        );
+        out
+    }
+
+    fn text_at(x: f32, y: f32, text: &str) -> String {
+        format!("BT /F1 11 Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ET\n")
+    }
+
+    fn parse(pages: &[(String, u16)]) -> Option<Value> {
+        pdfium_library_path()?;
+        let dir = std::env::temp_dir().join(format!("pdfgen-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("in.pdf");
+        fs::write(&input, build_pdf(pages)).unwrap();
+        let job = crate::job_store::make_job(crate::CreateJobInput {
+            title: Some("generated".into()),
+            ..Default::default()
+        });
+        let source = SourceFile {
+            file_id: "f".into(),
+            original_name: "in.pdf".into(),
+            stored_name: "in.pdf".into(),
+            file_type: "pdf".into(),
+            sha256: "0".repeat(64),
+            size_bytes: 1,
+            role: "MainQuestion".into(),
+            imported_at: chrono::Utc::now(),
+        };
+        let ir = parse_pdf_with_pdfium(&job, &source, &input, &dir.join("ir.json"), "auto").unwrap();
+        let _ = fs::remove_dir_all(dir);
+        Some(ir)
+    }
+
+    fn page_texts(ir: &Value) -> Vec<Vec<String>> {
+        ir["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|page| {
+                page["blocks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|block| block["text"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn warnings(ir: &Value) -> String {
+        ir["parser"]["warnings"].to_string()
+    }
+
+    #[test]
+    fn rotated_pages_keep_reading_order() {
+        let lines = ["READING PASSAGE 1", "The first line of text", "continues on the second line"];
+        for rotate in [90u16, 270, 180] {
+            let content = lines
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    // Displayed position (dx, dy), mapped back to user space.
+                    let (dx, dy) = (60.0, 500.0 - i as f32 * 14.0);
+                    let (a, b, c, d, x, y) = match rotate {
+                        90 => (0, 1, -1, 0, 595.0 - dy, dx),
+                        270 => (0, -1, 1, 0, dy, 842.0 - dx),
+                        _ => (-1, 0, 0, -1, 595.0 - dx, 842.0 - dy),
+                    };
+                    format!("BT /F1 11 Tf {a} {b} {c} {d} {x} {y} Tm ({text}) Tj ET\n")
+                })
+                .collect::<String>();
+            let Some(ir) = parse(&[(content, rotate)]) else {
+                return;
+            };
+            let joined = page_texts(&ir)[0].join(" ");
+            assert_eq!(joined, lines.join(" "), "rotate {rotate}");
+        }
+    }
+
+    #[test]
+    fn diagonal_watermark_is_dropped() {
+        let mut content = String::new();
+        for i in 0..6 {
+            content += &text_at(60.0, 700.0 - i as f32 * 14.0, "Ordinary passage words fill this line");
+        }
+        // Synthetic italic (sheared, not rotated) is real text.
+        content += "BT /F1 11 Tf 1 0 0.33 1 60 500 Tm (Slanted emphasis stays) Tj ET\n";
+        // 45 degree watermark across the page.
+        content += "BT /F1 40 Tf 0.707 0.707 -0.707 0.707 80 560 Tm (ZZZZZZ) Tj ET\n";
+        let Some(ir) = parse(&[(content, 0)]) else {
+            return;
+        };
+        let joined = page_texts(&ir)[0].join(" ");
+        assert!(!joined.contains('Z'), "{joined}");
+        assert!(joined.contains("Ordinary passage words"));
+        assert!(joined.contains("Slanted emphasis stays"), "{joined}");
+    }
+
+    #[test]
+    fn repeated_headers_are_removed_but_exam_headings_stay() {
+        let pages = (1..=3)
+            .map(|n| {
+                let content = text_at(60.0, 820.0, "Gongzhonghao IELTS Club")
+                    + &text_at(60.0, 800.0, "READING PASSAGE 1")
+                    + &text_at(60.0, 600.0, &format!("Body text of page number {n}"))
+                    + &text_at(280.0, 20.0, &format!("- {n} -"));
+                (content, 0)
+            })
+            .collect::<Vec<_>>();
+        let Some(ir) = parse(&pages) else {
+            return;
+        };
+        for (index, page) in page_texts(&ir).iter().enumerate() {
+            let joined = page.join("|");
+            assert!(!joined.contains("Gongzhonghao"), "{joined}");
+            assert!(!joined.contains(&format!("- {} -", index + 1)), "{joined}");
+            assert!(joined.contains("READING PASSAGE 1"), "{joined}");
+            assert!(joined.contains("Body text of page"), "{joined}");
+        }
+    }
+
+    #[test]
+    fn scanned_page_with_only_a_watermark_warns_but_figure_with_text_does_not() {
+        let scan = "q 595 0 0 842 0 0 cm /Im0 Do Q\n".to_string() + &text_at(200.0, 40.0, "Page 1");
+        let Some(ir) = parse(&[(scan, 0)]) else {
+            return;
+        };
+        assert!(warnings(&ir).contains("likely scanned"), "{}", warnings(&ir));
+        assert!(warnings(&ir).contains("OCR/manual review required"));
+
+        let figure = "q 595 0 0 700 0 100 cm /Im0 Do Q\n".to_string()
+            + &text_at(60.0, 40.0, "The diagram shows how water moves through the whole system");
+        let ir = parse(&[(figure, 0)]).unwrap();
+        assert_eq!(warnings(&ir), "[]");
+        let ir = parse(&[(text_at(200.0, 400.0, "Page 2"), 0)]).unwrap();
+        assert_eq!(warnings(&ir), "[]");
+    }
+
+    #[test]
+    fn spaced_dash_survives_and_wrapped_compound_gets_no_space() {
+        let content = text_at(60.0, 700.0, "Large cities - especially ports - grew inter-")
+            + &text_at(60.0, 687.0, "national trade and short- and long-term links")
+            + &text_at(60.0, 100.0, "End");
+        let Some(ir) = parse(&[(content, 0)]) else {
+            return;
+        };
+        let joined = page_texts(&ir)[0].join(" ");
+        assert!(joined.contains("cities - especially ports - grew"), "{joined}");
+        assert!(joined.contains("inter-national"), "{joined}");
+        assert!(joined.contains("short- and long-term"), "{joined}");
+    }
+
+    #[test]
+    fn sequential_markers_split_lines_without_splitting_prose() {
+        let content = [
+            "Choose the correct answer for each question",
+            "14 the first statement about farming",
+            "15 the second statement about trade",
+            "A a rise in the price of grain",
+            "B a fall in the number of workers",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, text)| text_at(60.0, 700.0 - i as f32 * 14.0, text))
+        .collect::<String>()
+            + &text_at(60.0, 100.0, "End");
+        let Some(ir) = parse(&[(content, 0)]) else {
+            return;
+        };
+        assert_eq!(page_texts(&ir)[0].len(), 6, "{:?}", page_texts(&ir));
+
+        let prose = text_at(60.0, 700.0, "The distance between the two villages was about")
+            + &text_at(60.0, 687.0, "20 miles and the road was often closed to any")
+            + &text_at(60.0, 674.0, "A farmer travelling there needed an entire day")
+            + &text_at(60.0, 100.0, "End");
+        let ir = parse(&[(prose, 0)]).unwrap();
+        assert_eq!(page_texts(&ir)[0].len(), 2, "{:?}", page_texts(&ir));
+    }
+
+    #[test]
+    fn glyph_mapping_and_ligature_helpers() {
+        let page = PageText {
+            chars: Vec::new(),
+            width: 595.0,
+            height: 842.0,
+            glyph_total: 100,
+            glyph_unmapped: 6,
+            image_coverage: 0.0,
+        };
+        assert!(page_text_warnings(2, &page)[0].contains("6 of 100"));
+        assert!(page_text_warnings(2, &PageText { glyph_unmapped: 5, ..page }).is_empty());
+        assert!(is_unmapped_glyph('\u{FFFD}') && is_unmapped_glyph('\u{F0B7}'));
+        assert_eq!(expand_ligatures("\u{FB01}eld \u{FB02}ow"), "field flow");
+    }
+
+    #[test]
+    fn pdfium_is_found_in_packaged_resource_layouts() {
+        let root = std::env::temp_dir().join(format!("pdfium-layout-{}", uuid::Uuid::new_v4().simple()));
+        for (exe, resources) in [
+            ("app/Contents/MacOS/author", "app/Contents/Resources"),
+            ("usr/bin/author", "usr/lib/IELTS Author Studio"),
+        ] {
+            let exe = root.join(exe);
+            fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            let library = platform_pdfium_folder(&root.join(resources))
+                .join(Pdfium::pdfium_platform_library_name());
+            fs::create_dir_all(library.parent().unwrap()).unwrap();
+            fs::write(&library, b"x").unwrap();
+            let found = pdfium_candidates(&crate::environment::resource_base_dirs(None, Some(&exe)))
+                .into_iter()
+                .find(|path| path.is_file())
+                .expect("pdfium in bundle layout");
+            assert_eq!(found.canonicalize().unwrap(), library.canonicalize().unwrap());
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn text_extractor_panic_becomes_an_error() {
+        let path = std::env::temp_dir().join(format!("panic-{}.pdf", uuid::Uuid::new_v4().simple()));
+        // `/F9` is absent from the page resources.
+        fs::write(&path, build_pdf(&[("BT /F9 11 Tf 60 700 Td (x) Tj ET".into(), 0)])).unwrap();
+        let result = extract_text_by_pages_guarded(&path);
+        let _ = fs::remove_file(path);
+        assert_eq!(result, Err("pdf_text_extractor_panicked".to_string()));
     }
 }

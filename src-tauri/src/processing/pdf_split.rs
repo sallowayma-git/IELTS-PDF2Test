@@ -910,7 +910,7 @@ pub(crate) fn plan_pdf_file(path: &Path) -> PdfSplitPlan {
         return PdfSplitPlan::default();
     }
     let mut warnings = Vec::new();
-    let primary = match pdf_extract::extract_text_by_pages(path) {
+    let primary = match crate::pdf_geometry::extract_text_by_pages_guarded(path) {
         Ok(pages) => pages,
         Err(error) => {
             eprintln!(
