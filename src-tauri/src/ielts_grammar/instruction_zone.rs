@@ -1,5 +1,5 @@
 use super::question_number::{
-    expand_expression, parse_question_expression, question_expression_end,
+    expand_expression, fold_width, parse_question_expression, question_expression_end,
     starts_with_question_heading,
 };
 use serde_json::Value;
@@ -477,10 +477,21 @@ fn trim_question_line_after_first_item(text: String, expected_numbers: &[u32]) -
     let Some(expression_end) = question_expression_end(&text) else {
         return text;
     };
-    let Some(index) = find_first_question_item(&text, expression_end, expected_numbers) else {
+    // Width folding is one char to one char, so positions map by char count.
+    let folded = text.chars().map(fold_width).collect::<String>();
+    let start = folded
+        .char_indices()
+        .take_while(|(index, _)| *index < expression_end)
+        .count();
+    let start = folded
+        .char_indices()
+        .nth(start)
+        .map_or(folded.len(), |(index, _)| index);
+    let Some(index) = find_first_question_item(&folded, start, expected_numbers) else {
         return text;
     };
-    text[..index].trim().to_string()
+    let chars = folded[..index].chars().count();
+    text.chars().take(chars).collect::<String>().trim().to_string()
 }
 
 fn find_first_question_item(text: &str, start: usize, expected_numbers: &[u32]) -> Option<usize> {
@@ -511,7 +522,12 @@ fn find_first_question_item(text: &str, start: usize, expected_numbers: &[u32]) 
 }
 
 fn parse_leading_number(text: &str) -> Option<u32> {
-    let trimmed = text.trim_start();
+    let folded = text.chars().map(fold_width).collect::<String>();
+    let trimmed = folded.trim_start();
+    let trimmed = trimmed
+        .strip_prefix('Q')
+        .filter(|rest| rest.starts_with(|ch: char| ch.is_ascii_digit()))
+        .unwrap_or(trimmed);
     let digits = trimmed
         .char_indices()
         .take_while(|(_, ch)| ch.is_ascii_digit())
