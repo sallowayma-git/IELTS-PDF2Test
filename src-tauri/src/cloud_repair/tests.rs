@@ -5050,6 +5050,35 @@ fn a_replanned_packet_with_changed_difference_values_is_not_skipped_as_done() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 一包请求超时不得拖垮其余包；账号类错误则立刻停。
+#[test]
+fn one_failed_packet_does_not_abort_the_rest_but_auth_errors_do() {
+    for (error, expected_calls, expected_status) in [
+        ("llm_http_timeout:slow", 2, REPAIR_STATUS_NEEDS_ATTENTION),
+        ("llm_http_401:{}", 1, REPAIR_STATUS_UNAVAILABLE),
+    ] {
+        let root = temp_root();
+        seed_item(&root, &golden_authoring());
+        store_candidate_draft(&root, cloud_draft_with_extra_group("A", "D"));
+        seed_packet_job(&root);
+        let not_cancelled = || false;
+        let request = request(&root, &not_cancelled, 6);
+        let mut calls = 0;
+        let report = run_packets(&request, |_packet: &Value, _observations: &[Value]| {
+            calls += 1;
+            if calls == 1 {
+                Err(error.to_string())
+            } else {
+                Ok(json!({"callId": "ok", "tool": "finish_packet", "arguments": {}}))
+            }
+        })
+        .unwrap();
+        assert_eq!(calls, expected_calls, "{error}: {:#?}", report.packets);
+        assert_eq!(report.status, expected_status, "{error}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// 循环纪律在包模式下同样成立：取消立刻停、网关不可用如实降级、终态不留 running。
 #[test]
 fn the_packet_loop_keeps_the_loop_discipline_of_cancel_unavailable_and_terminal_state() {
