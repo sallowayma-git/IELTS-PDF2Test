@@ -1270,6 +1270,10 @@ fn is_dynamic_question_block(block: &Value) -> bool {
 
 fn is_dynamic_answer_block(block: &Value) -> bool {
     let lower = dynamic_block_text(block).to_lowercase();
+    // `answers in boxes 1-5 on your answer sheet` is a wrapped instruction.
+    if lower.starts_with("answers in ") || lower.starts_with("answers on ") {
+        return false;
+    }
     dynamic_block_role(block) == "answer"
         || lower.starts_with("answers")
         || lower.contains("answer key")
@@ -2652,54 +2656,18 @@ fn normalized_answer_value(raw: &str) -> Value {
     }
 }
 
-fn clean_answer_token(token: &str) -> String {
-    token
-        .trim_matches(|ch: char| matches!(ch, '.' | ')' | '(' | ':' | ';' | ','))
-        .to_string()
+pub(crate) fn parse_dynamic_answer_text(text: &str) -> serde_json::Map<String, Value> {
+    dynamic_answer_map(&crate::ielts_grammar::answer_key::parse_answer_key_text(text))
 }
 
-pub(crate) fn parse_dynamic_answer_text(text: &str) -> serde_json::Map<String, Value> {
-    let normalized = text
-        .chars()
-        .map(|ch| {
-            if matches!(ch, '\n' | '\r' | ';' | ',') {
-                ' '
-            } else {
-                ch
-            }
-        })
-        .collect::<String>();
-    let tokens = normalized
-        .split_whitespace()
-        .map(clean_answer_token)
-        .filter(|token| !token.is_empty())
-        .collect::<Vec<_>>();
-    let mut answers = serde_json::Map::new();
-    let mut index = 0;
-    while index < tokens.len() {
-        if let Ok(number) = tokens[index].parse::<u32>() {
-            index += 1;
-            let mut value_tokens = Vec::new();
-            while index < tokens.len() {
-                if let Ok(next_number) = tokens[index].parse::<u32>() {
-                    if next_number == number + 1 {
-                        break;
-                    }
-                }
-                value_tokens.push(tokens[index].clone());
-                index += 1;
-            }
-            if !value_tokens.is_empty() {
-                answers.insert(
-                    number.to_string(),
-                    normalized_answer_value(&value_tokens.join(" ")),
-                );
-            }
-        } else {
-            index += 1;
-        }
-    }
-    answers
+fn dynamic_answer_map(
+    parsed: &crate::ielts_grammar::answer_key::ParsedAnswerKey,
+) -> serde_json::Map<String, Value> {
+    parsed
+        .entries
+        .iter()
+        .map(|(number, answer)| (number.to_string(), normalized_answer_value(answer)))
+        .collect()
 }
 
 fn infer_dynamic_passage_title(job: &ImportJob, passage_blocks: &[Value]) -> String {
@@ -4256,7 +4224,9 @@ pub(crate) fn make_dynamic_split_candidates(
     job: &ImportJob,
     doc: Option<&Value>,
 ) -> Value {
-    let blocks = dynamic_document_blocks(doc)
+    let mut blocks = dynamic_document_blocks(doc);
+    crate::ielts_grammar::answer_key::mark_answer_section(&mut blocks);
+    let blocks = blocks
         .into_iter()
         .filter(|block| !is_dynamic_page_number_block(block))
         .collect::<Vec<_>>();
@@ -4366,12 +4336,18 @@ pub(crate) fn make_dynamic_split_candidates(
         .cloned()
         .collect::<Vec<_>>();
 
-    let mut answer_map = serde_json::Map::new();
-    for block in &answer_blocks {
-        for (key, value) in parse_dynamic_answer_text(&dynamic_block_text(block)) {
-            answer_map.insert(key, value);
-        }
-    }
+    // Keep line breaks (`dynamic_block_text` collapses them) and read the whole
+    // key at once, so rows split across blocks stay with their numbers.
+    let answer_text = answer_blocks
+        .iter()
+        .map(|block| match block.get("text").and_then(Value::as_str) {
+            Some(text) if !text.trim().is_empty() => text.to_string(),
+            _ => dynamic_block_text(block),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let parsed_answers = crate::ielts_grammar::answer_key::parse_answer_key_text(&answer_text);
+    let answer_map = dynamic_answer_map(&parsed_answers);
     let mut answer_numbers = answer_map
         .keys()
         .filter_map(|key| key.parse::<u32>().ok())
@@ -4775,6 +4751,12 @@ pub(crate) fn make_dynamic_split_candidates(
     }
     if answer_map.is_empty() && !(explicitly_zero_question_groups && group_candidates.is_empty()) {
         issues.push("No answer key detected; answers must be entered manually.".to_string());
+    }
+    if !parsed_answers.conflicts.is_empty() {
+        issues.push(format!(
+            "Answer key repeats question numbers {:?} with different answers (several tests or passages?); the first set was kept, please verify.",
+            parsed_answers.conflicts
+        ));
     }
     if let (Some(first_answer), Some(first_question)) = (first_answer_index, first_question_index) {
         if first_answer < first_question {
@@ -8508,7 +8490,8 @@ pub(crate) fn make_dynamic_authoring_ir(
             .unwrap_or_else(|| "medium".to_string()),
         &job.job_id[job.job_id.len().saturating_sub(8)..]
     );
-    let blocks = dynamic_document_blocks(doc);
+    let mut blocks = dynamic_document_blocks(doc);
+    crate::ielts_grammar::answer_key::mark_answer_section(&mut blocks);
     let blocks_by_id = blocks
         .iter()
         .map(|block| (dynamic_block_id(block), block.clone()))
