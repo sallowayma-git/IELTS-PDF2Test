@@ -114,7 +114,30 @@ fn entry(id: &str) -> CommandResult<keyring::Entry> {
     validate_path_segment("profile_id", id)?;
     keyring::Entry::new(SERVICE, id).map_err(|_| "chatgpt_secure_storage_unavailable".into())
 }
+/// Readers that do not hold the account lock can race `save`, which deletes the
+/// old chunks right after switching the manifest. Retry once when the manifest
+/// changed underneath us (no lock: callers may already hold it).
+fn retry_on_generation_change<T>(
+    generation: impl Fn() -> Option<String>,
+    load: impl Fn() -> CommandResult<T>,
+) -> CommandResult<T> {
+    let before = generation();
+    load().or_else(|error| {
+        if generation() != before {
+            load()
+        } else {
+            Err(error)
+        }
+    })
+}
 fn load(id: &str) -> CommandResult<Credentials> {
+    retry_on_generation_change(|| entry(id).ok()?.get_password().ok(), || load_once(id))
+}
+/// Signed-in account id, used only as input to an opaque session-key digest.
+pub(crate) fn account_identity(id: &str) -> Option<String> {
+    load(id).ok().map(|c| c.account_id)
+}
+fn load_once(id: &str) -> CommandResult<Credentials> {
     let manifest: SecretManifest = serde_json::from_str(
         &entry(id)?
             .get_password()
@@ -853,6 +876,29 @@ mod tests {
         );
         assert!(!root.exists());
     }
+    #[test]
+    fn load_retries_once_when_a_concurrent_save_switches_generation() {
+        let manifest = std::cell::Cell::new(1);
+        let calls = std::cell::Cell::new(0);
+        let generation = || Some(manifest.get().to_string());
+        let value = retry_on_generation_change(generation, || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                manifest.set(2);
+                return Err("chatgpt_credentials_incomplete".into());
+            }
+            Ok(7)
+        });
+        assert_eq!((value.unwrap(), calls.get()), (7, 2));
+        calls.set(0);
+        let unchanged: CommandResult<i32> = retry_on_generation_change(generation, || {
+            calls.set(calls.get() + 1);
+            Err("chatgpt_sign_in_required".into())
+        });
+        assert!(unchanged.is_err());
+        assert_eq!(calls.get(), 1);
+    }
+
     #[test]
     fn verifies_signature_issuer_audience_expiry_and_nonce() {
         use rsa::{pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
