@@ -317,6 +317,7 @@ pub(crate) fn build_authoring_v2_shadow_for_modality(
             &zone_text,
             Some(allow_option_reuse),
             option_source_is_bank && !is_completion_task(&task_type),
+            signature_result.signature.option_alphabet.as_deref(),
         )
         .or_else(|| {
             (is_completion_task(&task_type) && option_source_is_bank).then(|| {
@@ -1199,7 +1200,7 @@ fn build_responses_and_slots(
             .and_then(|group| group.get("questions"))
             .and_then(Value::as_array)
             .and_then(|questions| questions.first());
-        fixed_options_from_v1(
+        fixed_choices_from_v1(
             task_id,
             candidate,
             v1_group,
@@ -1290,12 +1291,12 @@ fn build_responses_and_slots(
                 lines,
                 current_anchor,
                 next_anchor,
-                index,
+                question_anchors,
                 signature.option_alphabet.as_deref(),
             )
             .map(|run| option_run_value(run, &format!("{task_id}-option-{number}")))
             .unwrap_or_else(|| {
-                fixed_options_from_v1(
+                fixed_choices_from_v1(
                     &format!("{task_id}-{number}"),
                     candidate,
                     v1_group,
@@ -1636,6 +1637,28 @@ fn slot_value(
     slot
 }
 
+fn option_is_bare_label(option: &Value) -> bool {
+    let label = option.get("label").and_then(Value::as_str);
+    label.is_some_and(|label| label.len() == 1 || label.chars().all(|ch| "ivx".contains(ch)))
+        && option.pointer("/content/0/text").and_then(Value::as_str) == label
+}
+
+/// V1 choices as per-question options. Labels without their wording are not
+/// options: return none so the quality gate reports the missing list.
+fn fixed_choices_from_v1(
+    id_prefix: &str,
+    candidate: &Value,
+    v1_group: Option<&Value>,
+    v1_question: Option<&Value>,
+    anchors: &[Value],
+) -> Vec<Value> {
+    let options = fixed_options_from_v1(id_prefix, candidate, v1_group, v1_question, anchors);
+    if options.iter().any(option_is_bare_label) {
+        return Vec::new();
+    }
+    options
+}
+
 fn fixed_options_from_v1(
     id_prefix: &str,
     candidate: &Value,
@@ -1723,6 +1746,19 @@ fn fixed_response_option_bank(
         return None;
     }
     enrich_fixed_options_from_source_lines(task_id, &mut options, lines);
+    // A bank of worded choices that only says `A`, `B`, `C` was not recovered.
+    // Paragraph or map letters are legitimately their own text.
+    // A completion task that declares no letter list has no bank at all: V1
+    // choices attached to its blanks are incidental.
+    let needs_wording = matches!(
+        task_type,
+        TaskTypeV2::MatchingFeatures
+            | TaskTypeV2::MatchingHeadings
+            | TaskTypeV2::MatchingSentenceEndings
+    ) || (is_completion_task(task_type) && signature.option_alphabet.is_none());
+    if needs_wording && options.iter().any(option_is_bare_label) {
+        return None;
+    }
     let title = lines
         .iter()
         .map(|line| {
@@ -1854,7 +1890,7 @@ fn shared_prompt(
             first_number.and_then(|number| {
                 lines
                     .iter()
-                    .find(|line| line.text.trim_start().starts_with(&number.to_string()))
+                    .find(|line| diagram::starts_with_number(&line.text, number))
                     .map(|line| normalize_instruction_text(&line.text))
             })
         })
@@ -1863,10 +1899,8 @@ fn shared_prompt(
 }
 
 fn shared_prompt_from_lines(lines: &[SemanticLine]) -> Option<String> {
-    let option_start = detect_option_runs(lines)
-        .first()
-        .and_then(|run| run.options.first())
-        .and_then(|option| lines.iter().position(|line| line.id == option.line_id))
+    let option_start = option_run::first_option_block_line_id(lines)
+        .and_then(|line_id| lines.iter().position(|line| line.id == line_id))
         .unwrap_or(lines.len());
     let prompt = lines
         .iter()
@@ -1987,30 +2021,41 @@ fn option_run_for_question<'a>(
     lines: &[SemanticLine],
     current_anchor: Option<&QuestionAnchor>,
     next_anchor: Option<&QuestionAnchor>,
-    fallback_index: usize,
+    question_anchors: &[QuestionAnchor],
     option_alphabet: Option<&str>,
 ) -> Option<&'a OptionRun> {
     let matching = option_runs
         .iter()
         .filter(|run| run_matches_alphabet(run, option_alphabet))
         .collect::<Vec<_>>();
+    let start_line = |run: &OptionRun| {
+        run.options
+            .first()
+            .and_then(|option| lines.iter().position(|line| line.id == option.line_id))
+    };
     if let Some(current) = current_anchor {
         let end = next_anchor
             .map(|anchor| anchor.line_index)
             .unwrap_or(usize::MAX);
         if let Some(run) = matching.iter().copied().find(|run| {
-            run.options
-                .first()
-                .and_then(|option| lines.iter().position(|line| line.id == option.line_id))
+            start_line(run)
                 .is_some_and(|line_index| line_index > current.line_index && line_index < end)
         }) {
             return Some(run);
         }
     }
-    matching
-        .get(fallback_index)
-        .copied()
-        .or_else(|| matching.first().copied())
+    // Only a single list printed before every question is shared by them. Any
+    // other run belongs to some other question and must not be borrowed.
+    let first_question_line = question_anchors.iter().map(|anchor| anchor.line_index).min();
+    match matching.as_slice() {
+        [run] if option_runs.iter().filter(|run| run.options.len() >= 2).count() == 1 => {
+            start_line(run)
+                .zip(first_question_line)
+                .is_none_or(|(run_line, question_line)| run_line < question_line)
+                .then_some(*run)
+        }
+        _ => None,
+    }
 }
 
 fn rehost_structured_slots(task_id: &str, task_type: &TaskTypeV2, slots: &mut Map<String, Value>) {
@@ -3794,6 +3839,7 @@ mod tests {
                 .unwrap(),
             Some(false),
             true,
+            None,
         )
         .expect("matching people fixture should have a closed option bank");
         assert_eq!(

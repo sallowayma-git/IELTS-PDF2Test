@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::anchors::QuestionAnchor;
 use super::instruction_zone::{normalize_instruction_text, SemanticLine};
-use super::option_run::detect_option_runs;
+use super::option_run::first_option_block_line_id;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PromptResult {
@@ -52,14 +52,8 @@ pub(crate) fn assemble_prompt(
     let end = next_question_anchor
         .map(|next| next.line_index)
         .unwrap_or(lines.len());
-    let option_start = detect_option_runs(&lines[start..end])
-        .first()
-        .and_then(|run| run.options.first())
-        .and_then(|option| {
-            lines[start..end]
-                .iter()
-                .position(|line| line.id == option.line_id)
-        })
+    let option_start = first_option_block_line_id(&lines[start..end])
+        .and_then(|line_id| lines[start..end].iter().position(|line| line.id == line_id))
         .map(|offset| start + offset)
         .unwrap_or(end);
     let mut parts = Vec::new();
@@ -171,6 +165,20 @@ mod tests {
         );
         assert_eq!(result.text, "First statement");
         assert_eq!(result.source_line_ids, vec!["q1"]);
+    }
+
+    #[test]
+    fn a_wrapped_stem_line_starting_with_a_or_i_is_not_an_option() {
+        for wrapped in ["A farmer would use today?", "I described earlier?"] {
+            let lines = vec![
+                line("q1", "1 Which method does"),
+                line("wrap", wrapped),
+                line("a", "A ploughing"),
+                line("b", "B sowing"),
+            ];
+            let result = assemble_prompt(None, 1, Some(&anchor("q1", 0, 1)), None, &lines, None);
+            assert_eq!(result.text, format!("Which method does {wrapped}"));
+        }
     }
 
     /// A table row prints its number after the item name, so the row's prompt is

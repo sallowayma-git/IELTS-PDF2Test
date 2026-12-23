@@ -24,7 +24,7 @@ pub(crate) fn diagram_candidate(
         .filter_map(|number| {
             let line = lines
                 .iter()
-                .find(|line| line.text.trim_start().starts_with(&number.to_string()))?;
+                .find(|line| starts_with_number(&line.text, *number))?;
             let normalized_rect = normalized_rect(line)?;
             let slot_id = format!("q{number}");
             Some(json!({
@@ -47,6 +47,13 @@ pub(crate) fn diagram_candidate(
         "hotspots": hotspots,
         "display": {"align": "left"}
     }))
+}
+
+/// `1` must not match the rows `10 ...` or `1990 ...`.
+pub(crate) fn starts_with_number(text: &str, number: u32) -> bool {
+    text.trim_start()
+        .strip_prefix(&number.to_string())
+        .is_some_and(|rest| !rest.starts_with(|ch: char| ch.is_ascii_digit()))
 }
 
 fn normalized_rect(line: &SemanticLine) -> Option<[f64; 4]> {
@@ -118,5 +125,13 @@ mod tests {
                 .and_then(Value::as_f64),
             Some(0.1)
         );
+    }
+
+    #[test]
+    fn hotspot_number_match_requires_a_digit_boundary() {
+        assert!(starts_with_number("1 Label", 1));
+        assert!(starts_with_number("1. Label", 1));
+        assert!(!starts_with_number("10 Label", 1));
+        assert!(!starts_with_number("1990 census", 1));
     }
 }
