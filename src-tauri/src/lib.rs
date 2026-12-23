@@ -101,6 +101,8 @@ mod reading_source;
 mod reading_source_v2;
 mod recognition;
 mod reconcile;
+#[cfg(test)]
+mod rule_benchmark;
 mod runtime_compiler;
 mod runtime_validation;
 pub mod schema;
