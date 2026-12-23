@@ -180,7 +180,7 @@ pub(crate) fn parse_xml(xml: &[u8], label: &str) -> Result<XmlNode, String> {
     Ok(root.children.remove(0))
 }
 
-fn decode_general_reference(value: &str) -> String {
+pub(crate) fn decode_general_reference(value: &str) -> String {
     match value {
         "amp" => "&".to_string(),
         "lt" => "<".to_string(),
