@@ -127,10 +127,62 @@ fn cluster_horizontal_glyphs(mut glyphs: Vec<Glyph>) -> Vec<Vec<Glyph>> {
             clusters.push(vec![glyph]);
         }
     }
+    let gutters = page_gutters(&clusters, median_font);
     clusters
         .into_iter()
-        .flat_map(split_horizontal_clusters)
+        .flat_map(|cluster| split_horizontal_clusters(cluster, &gutters))
         .collect()
+}
+
+/// Column gutters visible across the whole page: an x position left blank by at
+/// least 8 rows that carry substantial text on both sides, and crossed by few.
+/// A narrow gutter is indistinguishable from a wide word gap on any one row.
+fn page_gutters(rows: &[Vec<Glyph>], font_size: f64) -> Vec<f64> {
+    const MIN_ROWS: usize = 8;
+    const MIN_SIDE_GLYPHS: usize = 10;
+    let inked = rows
+        .iter()
+        .map(|row| {
+            let mut spans = row
+                .iter()
+                .filter(|glyph| !glyph.text.trim().is_empty())
+                .map(|glyph| (glyph.bbox.x, glyph.bbox.right()))
+                .collect::<Vec<_>>();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            spans
+        })
+        .collect::<Vec<_>>();
+    // Gaps wide enough to be a gutter, with text on both sides.
+    let gaps = inked
+        .iter()
+        .flat_map(|spans| {
+            spans
+                .windows(2)
+                .enumerate()
+                .filter(|(index, pair)| {
+                    pair[1].0 - pair[0].1 >= font_size * 1.4
+                        && index + 1 >= MIN_SIDE_GLYPHS
+                        && spans.len() - index - 1 >= MIN_SIDE_GLYPHS
+                })
+                .map(|(_, pair)| (pair[0].1, pair[1].0))
+        })
+        .collect::<Vec<_>>();
+    let mut gutters: Vec<f64> = Vec::new();
+    for (start, end) in &gaps {
+        let x = (start + end) / 2.0;
+        if gutters.iter().any(|g| (g - x).abs() < font_size * 3.0) {
+            continue;
+        }
+        let support = gaps.iter().filter(|(s, e)| *s < x && x < *e).count();
+        let crossing = inked
+            .iter()
+            .filter(|spans| spans.iter().any(|(s, e)| *s <= x && x <= *e))
+            .count();
+        if support >= MIN_ROWS && crossing * 4 <= support {
+            gutters.push(x);
+        }
+    }
+    gutters
 }
 
 fn horizontal_overlap(a: Bounds, b: Bounds) -> f64 {
@@ -247,7 +299,7 @@ fn cluster_glyphs(glyphs: Vec<Glyph>) -> Vec<Vec<Glyph>> {
     clusters
 }
 
-fn split_horizontal_clusters(mut cluster: Vec<Glyph>) -> Vec<Vec<Glyph>> {
+fn split_horizontal_clusters(mut cluster: Vec<Glyph>, gutters: &[f64]) -> Vec<Vec<Glyph>> {
     cluster.sort_by(|a, b| {
         a.bbox
             .x
@@ -281,8 +333,15 @@ fn split_horizontal_clusters(mut cluster: Vec<Glyph>) -> Vec<Vec<Glyph>> {
     let mut result = Vec::new();
     let mut current = Vec::new();
     for (index, glyph) in cluster.into_iter().enumerate() {
-        let should_split =
-            index > 0 && gaps.get(index - 1).copied().unwrap_or_default() > split_threshold;
+        let gap = gaps
+            .get(index.wrapping_sub(1))
+            .copied()
+            .unwrap_or_default();
+        let spans_gutter = gap > 0.0
+            && gutters
+                .iter()
+                .any(|x| glyph.bbox.x - gap <= *x && *x <= glyph.bbox.x);
+        let should_split = index > 0 && (gap > split_threshold || spans_gutter);
         if should_split && !current.is_empty() {
             result.push(std::mem::take(&mut current));
         }
@@ -548,6 +607,21 @@ mod tests {
             "confidence": 0.8,
             "sourceAnchor": {"pageIndex": 0}
         })
+    }
+
+    #[test]
+    fn narrow_two_column_gutter_splits_rows_using_page_evidence() {
+        let mut glyphs = Vec::new();
+        for row in 0..12 {
+            let y = 40.0 + row as f64 * 14.0;
+            for index in 0..30 {
+                // Two 15-glyph columns (8pt advance) separated by 18pt.
+                let x = 50.0 + index as f64 * 8.0 + if index >= 15 { 18.0 } else { 0.0 };
+                glyphs.push(glyph(&format!("g{row}-{index}"), "a", x, y, 0.0));
+            }
+        }
+        let page = json!({"pageIndex": 0, "rotation": 0, "glyphs": glyphs});
+        assert_eq!(build_lines(&page).len(), 24);
     }
 
     #[test]
