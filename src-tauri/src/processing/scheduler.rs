@@ -1792,6 +1792,10 @@ fn looks_multi_passage(page_texts: &[String]) -> bool {
 async fn record_fallback_multi_passage(root: &std::path::Path, job_id: &str) {
     let (root, job_id) = (root.to_path_buf(), job_id.to_string());
     let _ = tauri::async_runtime::spawn_blocking(move || {
+        // 听力卷本来就是一卷 40 题，不是多篇文章。
+        if crate::cloud_direct::is_listening(&root, &job_id) {
+            return Ok(());
+        }
         let job = crate::job_store::load_job(&root, &job_id)?;
         let (_, path) = crate::auto_pipeline::main_source_for_cloud(&root, &job)?;
         let texts: Vec<String> = crate::cloud_direct::pdf_page_text_layers(&path)
@@ -1919,13 +1923,13 @@ async fn wait_for_direct_slot(
 }
 
 /// 直出链报错后要不要降级到本地规则链（只用于**落盘之前**的错误）。
-/// 没有配置 / 非 PDF 照旧走本地链；其它云端错误只在还没有任何题稿、且不是听力卷时
-/// 降级——已有题稿时保留原稿并如实报错（本地链不会覆盖它，降级只会假装重做过）。
-fn direct_error_falls_back(error: &str, has_draft: bool, listening: bool) -> bool {
+/// 没有配置 / 非 PDF 照旧走本地链；其它云端错误只在还没有任何题稿时降级——已有题稿时
+/// 保留原稿并如实报错（本地链不会覆盖它，降级只会假装重做过）。听力卷同样适用。
+fn direct_error_falls_back(error: &str, has_draft: bool) -> bool {
     if error.starts_with("cloud_direct_source_not_pdf:") || error == "NO_PROFILE" {
         return true;
     }
-    !has_draft && !listening && error != "processing_lease_lost"
+    !has_draft && error != "processing_lease_lost"
 }
 
 fn has_existing_draft(root: &std::path::Path, job_id: &str) -> bool {
@@ -2042,10 +2046,9 @@ async fn try_cloud_direct(
         finish_cancelled(app, state, job_id).await;
         return DirectAttempt::Aborted;
     }
-    let listening = crate::cloud_direct::is_listening(root, job_id);
     let outcome = match outcome {
         Ok(outcome) => outcome,
-        Err(error) if direct_error_falls_back(&error, has_existing_draft(root, job_id), listening) => {
+        Err(error) if direct_error_falls_back(&error, has_existing_draft(root, job_id)) => {
             return direct_fallback(app, state, job_id, &error).await
         }
         Err(error) => {
@@ -2069,7 +2072,7 @@ async fn try_cloud_direct(
                 .is_none_or(|content| content.is_empty()))
     {
         let error = "cloud_direct_batch_outcome_unusable";
-        if direct_error_falls_back(error, has_existing_draft(root, job_id), listening) {
+        if direct_error_falls_back(error, has_existing_draft(root, job_id)) {
             return direct_fallback(app, state, job_id, error).await;
         }
         fail_direct_job(app, state, job_id, error).await;
@@ -3023,12 +3026,22 @@ mod tests {
     #[test]
     fn cloud_errors_fall_back_only_when_there_is_no_draft_to_protect() {
         for error in ["llm_http_timeout:x", "llm_http_401:{}", "cloud_token_budget_exceeded:1:1;x", "llm_json_parse_failed:x", "cloud_direct_batch_outcome_unusable"] {
-            assert!(direct_error_falls_back(error, false, false), "{error}");
-            assert!(!direct_error_falls_back(error, true, false), "{error}");
-            assert!(!direct_error_falls_back(error, false, true), "{error}");
+            assert!(direct_error_falls_back(error, false), "{error}");
+            assert!(!direct_error_falls_back(error, true), "{error}");
         }
-        assert!(direct_error_falls_back("NO_PROFILE", true, false));
-        assert!(!direct_error_falls_back("processing_lease_lost", false, false));
+        assert!(direct_error_falls_back("NO_PROFILE", true));
+        assert!(!direct_error_falls_back("processing_lease_lost", false));
+    }
+
+    #[test]
+    fn a_listening_import_without_a_draft_falls_back_like_reading() {
+        let (root, conn) = direct_test_root("listening-fallback");
+        conn.execute("UPDATE library_items_v2 SET modality='listening' WHERE id='j'", []).unwrap();
+        assert!(crate::cloud_direct::is_listening(&root, "j"));
+        assert!(direct_error_falls_back("llm_http_timeout:x", has_existing_draft(&root, "j")));
+        conn.execute("UPDATE library_items_v2 SET canonical_ds_json='{}' WHERE id='j'", []).unwrap();
+        assert!(!direct_error_falls_back("llm_http_timeout:x", has_existing_draft(&root, "j")));
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
