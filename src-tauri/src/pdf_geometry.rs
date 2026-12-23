@@ -1933,6 +1933,10 @@ fn detect_layout_sections(chars: &[CharWithOrigin]) -> Vec<LayoutSection> {
         }
     }
 
+    extend_two_column_gutter(chars, &mut bands.iter_mut().map(|band| {
+        (band.y_top, band.y_bottom, &mut band.gutters)
+    }).collect::<Vec<_>>());
+
     // A recursive histogram split can create a fake middle column when a
     // long line continues a few points past the first candidate gutter. Only
     // collapse that extra gutter when repeated middle rows begin immediately
@@ -2012,6 +2016,59 @@ fn detect_layout_sections(chars: &[CharWithOrigin]) -> Vec<LayoutSection> {
         });
     }
     sections
+}
+
+/// A band can lose its histogram valley (hanging indents, short lines) even
+/// though the page keeps two columns. Where another band already found the
+/// gutter, extend it to bands whose rows all leave that x blank, provided the
+/// whole page proves the gutter: many rows with real text on both sides and
+/// almost none drawn through it.
+fn extend_two_column_gutter(
+    chars: &[CharWithOrigin],
+    bands: &mut [(f32, f32, &mut Vec<f32>)],
+) {
+    const MIN_ROWS: usize = 8;
+    const MIN_SIDE_GLYPHS: usize = 8;
+    let rows = build_raw_rows(chars, estimate_y_tolerance(chars));
+    let crosses = |row: &[CharWithOrigin], x: f32| {
+        row.iter()
+            .filter(|c| !c.ch.is_whitespace())
+            .any(|c| c.x <= x && x <= c.glyph_right.unwrap_or(c.x + 4.0))
+    };
+    let proven = |x: f32| {
+        let support = rows
+            .iter()
+            .filter(|row| {
+                let inked = row.iter().filter(|c| !c.ch.is_whitespace());
+                let left = inked.clone().filter(|c| c.x < x).count();
+                let right = inked.filter(|c| c.x >= x).count();
+                left >= MIN_SIDE_GLYPHS && right >= MIN_SIDE_GLYPHS && !crosses(row, x)
+            })
+            .count();
+        let crossing = rows.iter().filter(|row| crosses(row, x)).count();
+        support >= MIN_ROWS && crossing * 10 <= rows.len()
+    };
+    // Candidate x: just left of where a detected right column starts.
+    let candidate = bands
+        .iter()
+        .filter(|(_, _, gutters)| gutters.len() == 1)
+        .flat_map(|(_, _, gutters)| [0.0f32, -6.0, 6.0, -12.0, 12.0].map(|d| gutters[0] + d))
+        .find(|x| proven(*x));
+    let Some(x) = candidate else {
+        return;
+    };
+    for (y_top, y_bottom, gutters) in bands.iter_mut() {
+        if !gutters.is_empty() {
+            continue;
+        }
+        let clear = rows
+            .iter()
+            .filter(|row| row[0].y <= *y_top && row[0].y > *y_bottom)
+            .all(|row| !crosses(row, x));
+        if clear {
+            gutters.push(x);
+        }
+    }
 }
 
 /// Build analysis bands whose boundaries fall between physical text rows.
@@ -5540,6 +5597,19 @@ mod generated_pdf_tests {
             + &text_at(60.0, 100.0, "End");
         let ir = parse(&[(prose, 0)]).unwrap();
         assert_eq!(page_texts(&ir)[0].len(), 2, "{:?}", page_texts(&ir));
+    }
+
+    #[test]
+    fn narrow_gutter_columns_do_not_interleave_in_lower_bands() {
+        if pdfium_library_path().is_none() {
+            return;
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fixtures/rule-benchmark/r21-two-columns.pdf");
+        for text in extract_page_texts_for_split(&path).unwrap() {
+            assert!(!text.contains("Schools used teacher"), "{text}");
+            assert!(text.contains("5 Sorel had once been employed as a"), "{text}");
+        }
     }
 
     #[test]

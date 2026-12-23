@@ -524,7 +524,7 @@ fn import_writing(
         &job_dir(root, &source_job.job_id).join(super::commands::CLOUD_TOKEN_BUDGET_FILE),
         &json!({"tokenBudget":plan.cloud_token_budget}),
     )?;
-    let text = pdf_extract::extract_text(pdf).unwrap_or_default();
+    let text = crate::pdf_geometry::extract_text_by_pages_guarded(pdf).unwrap_or_default().join("\n");
     let mut tasks = local_writing_tasks(&text);
     let mut warnings = Vec::new();
     if use_ai && plan.cloud_enabled {
