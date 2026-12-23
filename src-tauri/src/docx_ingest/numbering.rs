@@ -2,7 +2,7 @@ use super::{
     model::{DocxBlock, DocxDocumentModel, DocxParagraph, DocxTable},
     xml::parse_xml,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DocxNumberingLevel {
@@ -126,6 +126,86 @@ impl DocxNumberingCatalog {
     }
 }
 
+/// List counters as Word keeps them: every `w:num` pointing at the same
+/// `w:abstractNum` continues one sequence, and a `w:startOverride` restarts it
+/// the first time that instance is used at that level.
+#[derive(Debug, Default)]
+pub(crate) struct DocxNumberingCounters {
+    values: BTreeMap<String, BTreeMap<u32, i32>>,
+    applied_overrides: BTreeSet<(String, u32)>,
+}
+
+impl DocxNumberingCounters {
+    /// Advance the sequence for one paragraph and render its `w:lvlText`.
+    pub(crate) fn next_label(
+        &mut self,
+        catalog: &DocxNumberingCatalog,
+        numbering: &DocxNumberingResolved,
+    ) -> String {
+        let list_key = numbering
+            .abstract_id
+            .clone()
+            .unwrap_or_else(|| numbering.num_id.clone());
+        let overridden = catalog
+            .instances
+            .get(&numbering.num_id)
+            .and_then(|(_, overrides)| overrides.get(&numbering.level))
+            .and_then(|item| item.start_override);
+        let restart = overridden.filter(|_| {
+            self.applied_overrides
+                .insert((numbering.num_id.clone(), numbering.level))
+        });
+        let levels = self.values.entry(list_key).or_default();
+        levels.retain(|level, _| *level <= numbering.level);
+        let value = levels
+            .entry(numbering.level)
+            .and_modify(|value| *value = value.saturating_add(1))
+            .or_insert_with(|| numbering.start.unwrap_or(1));
+        if let Some(start) = restart {
+            *value = start;
+        }
+        let current_value = *value;
+
+        let template = numbering
+            .text
+            .clone()
+            .unwrap_or_else(|| format!("%{}.", numbering.level + 1));
+        if numbering.format.as_deref() == Some("bullet") {
+            return template;
+        }
+        let mut label = template;
+        for level in 0..=8_u32 {
+            let placeholder = format!("%{}", level + 1);
+            if !label.contains(&placeholder) {
+                continue;
+            }
+            let level_value = if level == numbering.level {
+                current_value
+            } else {
+                *levels.entry(level).or_insert_with(|| {
+                    catalog
+                        .resolve(Some(&numbering.num_id), Some(level))
+                        .and_then(|resolved| resolved.start)
+                        .unwrap_or(1)
+                })
+            };
+            let format = catalog
+                .resolve(Some(&numbering.num_id), Some(level))
+                .and_then(|resolved| resolved.format)
+                .or_else(|| {
+                    (level == numbering.level)
+                        .then(|| numbering.format.clone())
+                        .flatten()
+                });
+            label = label.replace(
+                &placeholder,
+                &format_counter(level_value, format.as_deref()),
+            );
+        }
+        label
+    }
+}
+
 pub(crate) fn assign_numbering_labels(
     model: &mut DocxDocumentModel,
     catalog: &DocxNumberingCatalog,
@@ -133,7 +213,7 @@ pub(crate) fn assign_numbering_labels(
     fn assign_table(
         table: &mut DocxTable,
         catalog: &DocxNumberingCatalog,
-        counters: &mut BTreeMap<String, BTreeMap<u32, i32>>,
+        counters: &mut DocxNumberingCounters,
     ) {
         for row in &mut table.rows {
             for cell in &mut row.cells {
@@ -147,7 +227,7 @@ pub(crate) fn assign_numbering_labels(
         }
     }
 
-    let mut counters = BTreeMap::<String, BTreeMap<u32, i32>>::new();
+    let mut counters = DocxNumberingCounters::default();
     for block in &mut model.blocks {
         match block {
             DocxBlock::Paragraph(paragraph) => {
@@ -166,54 +246,12 @@ pub(crate) fn assign_numbering_labels(
 fn assign_paragraph_label(
     paragraph: &mut DocxParagraph,
     catalog: &DocxNumberingCatalog,
-    counters: &mut BTreeMap<String, BTreeMap<u32, i32>>,
+    counters: &mut DocxNumberingCounters,
 ) {
     let Some(numbering) = paragraph.resolved_numbering.as_ref() else {
         return;
     };
-    let levels = counters.entry(numbering.num_id.clone()).or_default();
-    levels.retain(|level, _| *level <= numbering.level);
-    let value = levels
-        .entry(numbering.level)
-        .and_modify(|value| *value = value.saturating_add(1))
-        .or_insert_with(|| numbering.start.unwrap_or(1));
-    let current_value = *value;
-
-    let template = numbering.text.as_deref().unwrap_or("%1.");
-    if numbering.format.as_deref() == Some("bullet") {
-        paragraph.numbering_label = Some(template.to_string());
-        return;
-    }
-    let mut label = template.to_string();
-    for level in 0..=8_u32 {
-        let placeholder = format!("%{}", level + 1);
-        if !label.contains(&placeholder) {
-            continue;
-        }
-        let level_value = if level == numbering.level {
-            current_value
-        } else {
-            *levels.entry(level).or_insert_with(|| {
-                catalog
-                    .resolve(Some(&numbering.num_id), Some(level))
-                    .and_then(|resolved| resolved.start)
-                    .unwrap_or(1)
-            })
-        };
-        let format = catalog
-            .resolve(Some(&numbering.num_id), Some(level))
-            .and_then(|resolved| resolved.format)
-            .or_else(|| {
-                (level == numbering.level)
-                    .then(|| numbering.format.clone())
-                    .flatten()
-            });
-        label = label.replace(
-            &placeholder,
-            &format_counter(level_value, format.as_deref()),
-        );
-    }
-    paragraph.numbering_label = Some(label);
+    paragraph.numbering_label = Some(counters.next_label(catalog, numbering));
 }
 
 fn format_counter(value: i32, format: Option<&str>) -> String {
@@ -223,6 +261,7 @@ fn format_counter(value: i32, format: Option<&str>) -> String {
         "upperRoman" => roman(value).to_ascii_uppercase(),
         "lowerRoman" => roman(value).to_ascii_lowercase(),
         "decimalZero" => format!("{value:02}"),
+        "none" => String::new(),
         _ => value.to_string(),
     }
 }
