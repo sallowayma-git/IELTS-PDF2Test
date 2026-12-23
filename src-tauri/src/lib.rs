@@ -101,6 +101,8 @@ mod reading_source;
 mod reading_source_v2;
 mod recognition;
 mod reconcile;
+#[cfg(test)]
+mod rule_benchmark;
 mod runtime_compiler;
 mod runtime_validation;
 pub mod schema;
@@ -10396,7 +10398,7 @@ Answers
   <w:num w:numId="10"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="14"/></w:lvlOverride></w:num>
   <w:num w:numId="11"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="16"/></w:lvlOverride></w:num>
   <w:num w:numId="20"><w:abstractNumId w:val="2"/></w:num>
-  <w:num w:numId="21"><w:abstractNumId w:val="2"/></w:num>
+  <w:num w:numId="21"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>
   <w:num w:numId="30"><w:abstractNumId w:val="3"/></w:num>
 </w:numbering>"#,
             )

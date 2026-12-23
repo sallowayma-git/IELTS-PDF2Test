@@ -1,0 +1,1911 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "file": "r01-tfng.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "FALSE"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "Lead levels in the fruit flesh exceeded legal limits."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. TRUE",
+    "2. NOT GIVEN",
+    "3. TRUE",
+    "4. FALSE",
+    "5. FALSE"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r02-ynng.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 27,
+     "end": 30,
+     "taskType": "yes_no_not_given"
+    }
+   ],
+   "answers": {
+    "27": "NOT GIVEN",
+    "28": "NOT GIVEN",
+    "29": "YES",
+    "30": "NO"
+   },
+   "snippets": [
+    "Urban fruit growing deserves more public support than it receives.",
+    "The cider cooperative should have paid a higher fee.",
+    "Maintaining an orchard is more difficult than planting one.",
+    "The harvest is the chief benefit of the Halvik scheme."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "27 NOT GIVEN",
+    "28 NOT GIVEN",
+    "29 YES",
+    "30 NO"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r03-mcq-dot.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "C",
+    "3": "A"
+   },
+   "snippets": [
+    "Why did planting officers prefer ornamental trees?",
+    "What did the council require of volunteers?",
+    "What did the university team conclude about the fruit?",
+    "They created less cleaning work."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 B",
+    "2 C",
+    "3 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r04-mcq-paren.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 6,
+     "end": 8,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "6": "B",
+    "7": "C",
+    "8": "A"
+   },
+   "snippets": [
+    "Why did planting officers prefer ornamental trees?",
+    "What did the council require of volunteers?",
+    "What did the university team conclude about the fruit?",
+    "They created less cleaning work."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "6 B",
+    "7 C",
+    "8 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r05-mcq-bracketed.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 16,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "14": "B",
+    "15": "C",
+    "16": "A"
+   },
+   "snippets": [
+    "Why did planting officers prefer ornamental trees?",
+    "What did the council require of volunteers?",
+    "What did the university team conclude about the fruit?",
+    "They created less cleaning work."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14 B",
+    "15 C",
+    "16 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r06-mcq-bare-oneline.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "C",
+    "3": "A"
+   },
+   "snippets": [
+    "Why did planting officers prefer ornamental trees?",
+    "What did the council require of volunteers?",
+    "What did the university team conclude about the fruit?",
+    "They created less cleaning work.",
+    "They attracted more birds."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 B",
+    "2 C",
+    "3 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r07-choose-two.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 21,
+     "end": 22,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    }
+   ],
+   "answers": {
+    "21&22": [
+     "A",
+     "C"
+    ]
+   },
+   "snippets": [
+    "Which TWO developments followed",
+    "A cooperative bought spare fruit."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "21/22 A, C (in either order)"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r08-choose-three.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "1&2&3": [
+     "A",
+     "B",
+     "D"
+    ]
+   },
+   "snippets": [
+    "Which THREE of the following",
+    "Planting is forbidden near roads."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-3 ABD"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r09-headings.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 20,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii",
+      "ix",
+      "x"
+     ]
+    }
+   ],
+   "answers": {
+    "14": "ii",
+    "15": "i",
+    "16": "iii",
+    "17": "iv",
+    "18": "v",
+    "19": "vi",
+    "20": "vii"
+   },
+   "snippets": [
+    "A request that started it all",
+    "Choosing a soil"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14 ii",
+    "15 i",
+    "16 iii",
+    "17 iv",
+    "18 v",
+    "19 vi",
+    "20 vii"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r10-matching-info.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 18,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "14": "D",
+    "15": "A",
+    "16": "G",
+    "17": "C",
+    "18": "E"
+   },
+   "snippets": [
+    "a reference to safety testing",
+    "the reason trees were once unpopular",
+    "advice given to visitors",
+    "an example of income from the fruit",
+    "mention of a paid position"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14 D",
+    "15 A",
+    "16 G",
+    "17 C",
+    "18 E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r11-matching-features.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "A",
+    "3": "C",
+    "4": "A"
+   },
+   "snippets": [
+    "showed that the fruit flesh was safe",
+    "first proposed grafting beside the railway",
+    "believes the social benefit outweighs the harvest",
+    "recommends starting on a small scale",
+    "Ingrid Sorel"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 B",
+    "2 A",
+    "3 C",
+    "4 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r12-sentence-endings.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "matching_sentence_endings",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "C",
+    "2": "B",
+    "3": "E",
+    "4": "A"
+   },
+   "snippets": [
+    "Early printed tide tables",
+    "A year of harbour measurements",
+    "The brass machine of 1872",
+    "A deep storm",
+    "was powered by steam."
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 C",
+    "2 B",
+    "3 E",
+    "4 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r13-sentence-completion.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 5,
+     "end": 8,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "5": "family property",
+    "6": "seabed",
+    "7": "wire",
+    "8": "weather models"
+   },
+   "snippets": [
+    "Harbour masters often treated their tables as",
+    "Modern services add"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "5 family property",
+    "6 seabed",
+    "7 wire",
+    "8 weather models"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r14-summary.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 27,
+     "end": 30,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "27": "moon",
+    "28": "waves",
+    "29": "brass",
+    "30": "storm"
+   },
+   "snippets": [
+    "Predicting the sea",
+    "The first tables related water height to the age of the"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "27 moon",
+    "28 waves",
+    "29 brass",
+    "30 storm"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r15-summary-bank.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 9,
+     "end": 12,
+     "taskType": "summary_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I"
+     ]
+    }
+   ],
+   "answers": {
+    "9": "A",
+    "10": "D",
+    "11": "F",
+    "12": "E"
+   },
+   "snippets": [
+    "Printed tables remain popular",
+    "skipper"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "9 A",
+    "10 D",
+    "11 F",
+    "12 E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r16-notes.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "note_completion"
+    }
+   ],
+   "answers": {
+    "1": "1994",
+    "2": "rail",
+    "3": "forty",
+    "4": "cider",
+    "5": "warden"
+   },
+   "snippets": [
+    "The Halvik orchard",
+    "old apple varieties grafted beside a disused"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 1994",
+    "2 rail",
+    "3 forty",
+    "4 cider",
+    "5 warden"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r17-table.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 6,
+     "end": 9,
+     "taskType": "table_completion"
+    }
+   ],
+   "answers": {
+    "6": "tables",
+    "7": "coast",
+    "8": "wire",
+    "9": "wind"
+   },
+   "snippets": [
+    "before printing",
+    "shared only within families",
+    "disturbed by"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "6 tables",
+    "7 coast",
+    "8 wire",
+    "9 wind"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r18-flowchart.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 10,
+     "end": 13,
+     "taskType": "flowchart_completion"
+    }
+   ],
+   "answers": {
+    "10": "year",
+    "11": "wave",
+    "12": "computer",
+    "13": "weather"
+   },
+   "snippets": [
+    "Making a tide prediction",
+    "Estimate the strength of each regular"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "10 year",
+    "11 wave",
+    "12 computer",
+    "13 weather"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r19-diagram.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "diagram_label_completion"
+    }
+   ],
+   "answers": {
+    "1": "pulley",
+    "2": "wire",
+    "3": "pen"
+   },
+   "snippets": [
+    "A tide-predicting machine"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 pulley",
+    "2 wire",
+    "3 pen"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r20-short-answer.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 37,
+     "end": 39,
+     "taskType": "short_answer"
+    },
+    {
+     "start": 40,
+     "end": 40,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "37": "age of moon",
+    "38": "seventeenth",
+    "39": "electronic computers",
+    "40": "B"
+   },
+   "snippets": [
+    "What did harbour masters link to the height of the water?",
+    "In which century were tables first widely printed?",
+    "What replaced the mechanical predictors?"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "37 age of moon",
+    "38 seventeenth",
+    "39 electronic computers",
+    "40 B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r21-two-columns.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {},
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "Sorel had once been employed as a",
+    "The trees were used to teach about"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [],
+   "splitPassages": false
+  },
+  {
+   "file": "r22-wrapped-case.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {},
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "A part-time"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [],
+   "splitPassages": false
+  },
+  {
+   "file": "r23-chinese-type-labels.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "surveyor",
+    "6": "pollination",
+    "7": "warden"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "A part-time"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-4 TRUE, NOT GIVEN, TRUE, FALSE",
+    "5．surveyor",
+    "6．pollination",
+    "7．warden"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r24-chinese-di-ti.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 4,
+     "end": 7,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "C",
+    "3": "A",
+    "4": "TRUE",
+    "5": "NOT GIVEN",
+    "6": "TRUE",
+    "7": "FALSE"
+   },
+   "snippets": [
+    "Why did planting officers prefer ornamental trees?",
+    "What did the university team conclude about the fruit?",
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-3 BCA",
+    "4 TRUE",
+    "5 NOT GIVEN",
+    "6 TRUE",
+    "7 FALSE"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r25-watermark-ads.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 7,
+     "end": 10,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "FALSE",
+    "6": "TRUE",
+    "7": "B",
+    "8": "A",
+    "9": "C",
+    "10": "A"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "Lead levels in the fruit flesh exceeded legal limits.",
+    "Halvik employs someone to look after the orchard.",
+    "showed that the fruit flesh was safe",
+    "first proposed grafting beside the railway",
+    "believes the social benefit outweighs the harvest",
+    "recommends starting on a small scale"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [
+    "IELTS Sprint Camp",
+    "SAMPLE COPY"
+   ],
+   "keyLines": [
+    "1 TRUE",
+    "2 NOT GIVEN",
+    "3 TRUE",
+    "4 FALSE",
+    "5 FALSE",
+    "6 TRUE",
+    "7 B",
+    "8 A",
+    "9 C",
+    "10 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r26-full-paper-40q.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 7,
+     "end": 13,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    },
+    {
+     "start": 20,
+     "end": 23,
+     "taskType": "summary_completion"
+    },
+    {
+     "start": 24,
+     "end": 26,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 32,
+     "end": 36,
+     "taskType": "yes_no_not_given"
+    },
+    {
+     "start": 37,
+     "end": 40,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "FALSE",
+    "6": "TRUE",
+    "7": "1994",
+    "8": "rail",
+    "9": "forty",
+    "10": "cider",
+    "11": "twelve",
+    "12": "calendar",
+    "13": "sixty",
+    "14": "D",
+    "15": "B",
+    "16": "E",
+    "17": "F",
+    "18": "C",
+    "19": "A",
+    "20": "waves",
+    "21": "sun",
+    "22": "harbour",
+    "23": "wire",
+    "24": "moon",
+    "25": "metre",
+    "26": "battery",
+    "27": "A",
+    "28": "B",
+    "29": "C",
+    "30": "D",
+    "31": "B",
+    "32": "YES",
+    "33": "NO",
+    "34": "NOT GIVEN",
+    "35": "NOT GIVEN",
+    "36": "NO",
+    "37": "A",
+    "38": "B",
+    "39": "C",
+    "40": "A"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "a description of a mechanical device",
+    "why early tables failed elsewhere",
+    "What happened with electronic books?",
+    "A word search can replace a good index.",
+    "found that searching returns too much"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden",
+    "Harbour masters kept private tables",
+    "A good index is rarely noticed"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1  TRUE",
+    "2  NOT GIVEN",
+    "3  TRUE",
+    "4  FALSE",
+    "5  FALSE",
+    "6  TRUE",
+    "7  1994",
+    "8  rail",
+    "9  forty",
+    "10  cider",
+    "11  twelve",
+    "12  calendar",
+    "13  sixty",
+    "14  D",
+    "15  B",
+    "16  E",
+    "17  F",
+    "18  C",
+    "19  A",
+    "20  waves",
+    "21  sun",
+    "22  harbour",
+    "23  wire",
+    "24  moon",
+    "25  metre",
+    "26  battery",
+    "27  A",
+    "28  B",
+    "29  C",
+    "30  D",
+    "31  B",
+    "32  YES",
+    "33  NO",
+    "34  NOT GIVEN",
+    "35  NOT GIVEN",
+    "36  NO",
+    "37  A",
+    "38  B",
+    "39  C",
+    "40  A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r29-full-paper-split.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 7,
+     "end": 13,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    },
+    {
+     "start": 20,
+     "end": 23,
+     "taskType": "summary_completion"
+    },
+    {
+     "start": 24,
+     "end": 26,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 32,
+     "end": 36,
+     "taskType": "yes_no_not_given"
+    },
+    {
+     "start": 37,
+     "end": 40,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "FALSE",
+    "6": "TRUE",
+    "7": "1994",
+    "8": "rail",
+    "9": "forty",
+    "10": "cider",
+    "11": "twelve",
+    "12": "calendar",
+    "13": "sixty",
+    "14": "D",
+    "15": "B",
+    "16": "E",
+    "17": "F",
+    "18": "C",
+    "19": "A",
+    "20": "waves",
+    "21": "sun",
+    "22": "harbour",
+    "23": "wire",
+    "24": "moon",
+    "25": "metre",
+    "26": "battery",
+    "27": "A",
+    "28": "B",
+    "29": "C",
+    "30": "D",
+    "31": "B",
+    "32": "YES",
+    "33": "NO",
+    "34": "NOT GIVEN",
+    "35": "NOT GIVEN",
+    "36": "NO",
+    "37": "A",
+    "38": "B",
+    "39": "C",
+    "40": "A"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "a description of a mechanical device",
+    "why early tables failed elsewhere",
+    "What happened with electronic books?",
+    "A word search can replace a good index.",
+    "found that searching returns too much"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden",
+    "Harbour masters kept private tables",
+    "A good index is rarely noticed"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1  TRUE",
+    "2  NOT GIVEN",
+    "3  TRUE",
+    "4  FALSE",
+    "5  FALSE",
+    "6  TRUE",
+    "7  1994",
+    "8  rail",
+    "9  forty",
+    "10  cider",
+    "11  twelve",
+    "12  calendar",
+    "13  sixty",
+    "14  D",
+    "15  B",
+    "16  E",
+    "17  F",
+    "18  C",
+    "19  A",
+    "20  waves",
+    "21  sun",
+    "22  harbour",
+    "23  wire",
+    "24  moon",
+    "25  metre",
+    "26  battery",
+    "27  A",
+    "28  B",
+    "29  C",
+    "30  D",
+    "31  B",
+    "32  YES",
+    "33  NO",
+    "34  NOT GIVEN",
+    "35  NOT GIVEN",
+    "36  NO",
+    "37  A",
+    "38  B",
+    "39  C",
+    "40  A"
+   ],
+   "splitPassages": true
+  },
+  {
+   "file": "r27-compact-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "D",
+    "2": "A",
+    "3": "G",
+    "4": "C",
+    "5": "E"
+   },
+   "snippets": [
+    "a reference to safety testing",
+    "the reason trees were once unpopular",
+    "advice given to visitors",
+    "an example of income from the fruit",
+    "mention of a paid position"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-5 DAGCE"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "r28-tight-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "FALSE"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "Lead levels in the fruit flesh exceeded legal limits."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "2 NOT GIVEN",
+    "3 TRUE",
+    "4 FALSE",
+    "5 FALSE"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "l01-form.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "form_completion"
+    }
+   ],
+   "answers": {
+    "1": "Halloran",
+    "2": "Mill",
+    "3": "green",
+    "4": "Friday",
+    "5": "40"
+   },
+   "snippets": [
+    "LOST PROPERTY REPORT",
+    "Bicycle colour",
+    "Reward offered"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1 Halloran",
+    "2 Mill",
+    "3 green",
+    "4 Friday",
+    "5 40"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "l02-notes.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 31,
+     "end": 36,
+     "taskType": "note_completion"
+    }
+   ],
+   "answers": {},
+   "snippets": [
+    "Urban beekeeping",
+    "hives need morning",
+    "protect the entrance from"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [],
+   "splitPassages": false
+  },
+  {
+   "file": "l03-map.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 11,
+     "end": 15,
+     "taskType": "plan_map_label_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    }
+   ],
+   "answers": {
+    "11": "C",
+    "12": "A",
+    "13": "H",
+    "14": "E",
+    "15": "B"
+   },
+   "snippets": [
+    "café",
+    "first aid post",
+    "bird hide",
+    "gift shop",
+    "picnic area"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "11 C",
+    "12 A",
+    "13 H",
+    "14 E",
+    "15 B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "l04-matching.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 21,
+     "end": 25,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "21": "B",
+    "22": "D",
+    "23": "A",
+    "24": "F",
+    "25": "G"
+   },
+   "snippets": [
+    "photography",
+    "bread making",
+    "Italian",
+    "pottery",
+    "first aid",
+    "requires own equipment"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "21 B",
+    "22 D",
+    "23 A",
+    "24 F",
+    "25 G"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "l05-mcq-choose-two.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 21,
+     "end": 22,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 23,
+     "end": 24,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "21&22": [
+     "B",
+     "E"
+    ],
+    "23": "B",
+    "24": "C"
+   },
+   "snippets": [
+    "Which TWO problems did the students have",
+    "interview local people."
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "21/22 B, E (in either order)",
+    "23 B",
+    "24 C"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "l06-sentences-short.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 31,
+     "end": 33,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 34,
+     "end": 36,
+     "taskType": "short_answer"
+    }
+   ],
+   "answers": {},
+   "snippets": [
+    "The first lighthouses burned",
+    "Which museum holds the original lens?"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [],
+   "splitPassages": false
+  },
+  {
+   "file": "d01-auto-numbering.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "B",
+    "6": "C",
+    "7": "A"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "Why did planting officers prefer ornamental trees?",
+    "They created less cleaning work."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "2 NOT GIVEN",
+    "3 TRUE",
+    "4 FALSE",
+    "5 B",
+    "6 C",
+    "7 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d02-entities-softbreaks.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "FALSE"
+   },
+   "snippets": [
+    "Sorel’s request & the council’s reply date from 1994.",
+    "Fewer than < 10 varieties survive today.",
+    "“Windfall” means fruit blown from a tree.",
+    "The warden’s calendar is revised every week."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "2 FALSE",
+    "3 NOT GIVEN",
+    "4 FALSE"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d03-table.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "table_completion"
+    }
+   ],
+   "answers": {
+    "1": "tables",
+    "2": "coast",
+    "3": "wire",
+    "4": "wind"
+   },
+   "snippets": [
+    "before printing",
+    "shared only within families"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 tables",
+    "2 coast",
+    "3 wire",
+    "4 wind"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d04-underline-blanks.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "1": "moon",
+    "2": "waves",
+    "3": "storm"
+   },
+   "snippets": [
+    "The first tables linked water height to the age of the",
+    "can upset the forecast"
+   ],
+   "passageSnippets": [
+    "Harbour masters kept private tables"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 moon",
+    "2 waves",
+    "3 storm"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d05-listening-form.docx",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "form_completion"
+    }
+   ],
+   "answers": {
+    "1": "Halloran",
+    "2": "Mill",
+    "3": "green",
+    "4": "Friday",
+    "5": "40"
+   },
+   "snippets": [
+    "LOST PROPERTY REPORT",
+    "Bicycle colour"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1 Halloran",
+    "2 Mill",
+    "3 green",
+    "4 Friday",
+    "5 40"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d06-chinese-type-labels.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "surveyor",
+    "6": "pollination",
+    "7": "warden"
+   },
+   "snippets": [
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops.",
+    "A part-time"
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-4 TRUE, NOT GIVEN, TRUE, FALSE",
+    "5．surveyor",
+    "6．pollination",
+    "7．warden"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d07-chinese-di-ti.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 4,
+     "end": 7,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "C",
+    "3": "A",
+    "4": "TRUE",
+    "5": "NOT GIVEN",
+    "6": "TRUE",
+    "7": "FALSE"
+   },
+   "snippets": [
+    "Why did planting officers prefer ornamental trees?",
+    "What did the university team conclude about the fruit?",
+    "City planners once avoided trees that produced edible fruit.",
+    "Ingrid Sorel had previously worked as a teacher.",
+    "The council set a condition before allowing the grafting.",
+    "All of the grafted varieties are now sold in shops."
+   ],
+   "passageSnippets": [
+    "planting officers preferred ornamental species",
+    "appointing a part-time orchard warden"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-3 BCA",
+    "4 TRUE",
+    "5 NOT GIVEN",
+    "6 TRUE",
+    "7 FALSE"
+   ],
+   "splitPassages": false
+  }
+ ]
+}

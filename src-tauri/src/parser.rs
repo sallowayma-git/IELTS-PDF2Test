@@ -1,6 +1,8 @@
 use crate::authoring_pipeline::{
     collapse_whitespace, has_dynamic_ielts_question_instruction_evidence,
 };
+use crate::docx_ingest::numbering::{DocxNumberingCatalog, DocxNumberingCounters};
+use crate::docx_ingest::xml::decode_general_reference;
 use crate::docx_ingest::{is_rejected_package_error, open_docx, DocxPackageLimits};
 use crate::environment::{
     cloud_pdf_vision_enabled, command_failure, find_sidecar, local_ocr_enabled,
@@ -873,32 +875,6 @@ struct DocxStyleDef {
     numbering_id: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-struct DocxNumberingLevelDef {
-    level: u32,
-    format: Option<String>,
-    text: Option<String>,
-    start: u32,
-}
-
-impl Default for DocxNumberingLevelDef {
-    fn default() -> Self {
-        Self {
-            level: 0,
-            format: None,
-            text: None,
-            start: 1,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct DocxNumberingDefs {
-    num_to_abstract: HashMap<String, String>,
-    abstract_levels: HashMap<(String, u32), DocxNumberingLevelDef>,
-    start_overrides: HashMap<(String, u32), u32>,
-}
-
 #[derive(Debug, Clone, Default)]
 struct DocxSectionColumns {
     count: Option<u32>,
@@ -998,116 +974,6 @@ fn parse_docx_styles_xml(styles_xml: &[u8]) -> CommandResult<HashMap<String, Doc
     Ok(styles)
 }
 
-fn parse_docx_numbering_xml(numbering_xml: &[u8]) -> CommandResult<DocxNumberingDefs> {
-    let mut reader = Reader::from_reader(numbering_xml);
-    reader.config_mut().trim_text(true);
-    let mut buffer = Vec::new();
-    let mut defs = DocxNumberingDefs::default();
-    let mut current_abstract_id = None::<String>;
-    let mut current_num_id = None::<String>;
-    let mut current_level = None::<DocxNumberingLevelDef>;
-    let mut current_override_level = None::<u32>;
-
-    loop {
-        match reader
-            .read_event_into(&mut buffer)
-            .map_err(|error| format!("docx_numbering_xml_read_failed:{}", error))?
-        {
-            Event::Start(event) => {
-                let name = event.name().as_ref().to_vec();
-                if is_word_tag(&name, b"abstractNum") {
-                    current_abstract_id = attr_value(&event, b"abstractNumId");
-                } else if is_word_tag(&name, b"num") {
-                    current_num_id = attr_value(&event, b"numId");
-                } else if is_word_tag(&name, b"lvl") {
-                    current_level = attr_value(&event, b"ilvl")
-                        .and_then(|value| value.parse::<u32>().ok())
-                        .map(|level| DocxNumberingLevelDef {
-                            level,
-                            ..DocxNumberingLevelDef::default()
-                        });
-                } else if is_word_tag(&name, b"lvlOverride") {
-                    current_override_level =
-                        attr_value(&event, b"ilvl").and_then(|value| value.parse::<u32>().ok());
-                } else if let Some(level) = current_level.as_mut() {
-                    if is_word_tag(&name, b"numFmt") {
-                        level.format = attr_value(&event, b"val");
-                    } else if is_word_tag(&name, b"lvlText") {
-                        level.text = attr_value(&event, b"val");
-                    } else if is_word_tag(&name, b"start") {
-                        level.start = attr_value(&event, b"val")
-                            .and_then(|value| value.parse::<u32>().ok())
-                            .unwrap_or(1);
-                    }
-                } else if is_word_tag(&name, b"startOverride") {
-                    if let (Some(num_id), Some(level), Some(start)) = (
-                        current_num_id.as_ref(),
-                        current_override_level,
-                        attr_value(&event, b"val").and_then(|value| value.parse::<u32>().ok()),
-                    ) {
-                        defs.start_overrides.insert((num_id.clone(), level), start);
-                    }
-                } else if is_word_tag(&name, b"abstractNumId") {
-                    if let (Some(num_id), Some(abstract_id)) =
-                        (current_num_id.as_ref(), attr_value(&event, b"val"))
-                    {
-                        defs.num_to_abstract.insert(num_id.clone(), abstract_id);
-                    }
-                }
-            }
-            Event::Empty(event) => {
-                let name = event.name().as_ref().to_vec();
-                if let Some(level) = current_level.as_mut() {
-                    if is_word_tag(&name, b"numFmt") {
-                        level.format = attr_value(&event, b"val");
-                    } else if is_word_tag(&name, b"lvlText") {
-                        level.text = attr_value(&event, b"val");
-                    } else if is_word_tag(&name, b"start") {
-                        level.start = attr_value(&event, b"val")
-                            .and_then(|value| value.parse::<u32>().ok())
-                            .unwrap_or(1);
-                    }
-                } else if is_word_tag(&name, b"startOverride") {
-                    if let (Some(num_id), Some(level), Some(start)) = (
-                        current_num_id.as_ref(),
-                        current_override_level,
-                        attr_value(&event, b"val").and_then(|value| value.parse::<u32>().ok()),
-                    ) {
-                        defs.start_overrides.insert((num_id.clone(), level), start);
-                    }
-                } else if is_word_tag(&name, b"abstractNumId") {
-                    if let (Some(num_id), Some(abstract_id)) =
-                        (current_num_id.as_ref(), attr_value(&event, b"val"))
-                    {
-                        defs.num_to_abstract.insert(num_id.clone(), abstract_id);
-                    }
-                }
-            }
-            Event::End(event) => {
-                let name = event.name().as_ref().to_vec();
-                if is_word_tag(&name, b"lvl") {
-                    if let (Some(abstract_id), Some(level)) =
-                        (current_abstract_id.as_ref(), current_level.take())
-                    {
-                        defs.abstract_levels
-                            .insert((abstract_id.clone(), level.level), level);
-                    }
-                } else if is_word_tag(&name, b"abstractNum") {
-                    current_abstract_id = None;
-                } else if is_word_tag(&name, b"lvlOverride") {
-                    current_override_level = None;
-                } else if is_word_tag(&name, b"num") {
-                    current_num_id = None;
-                }
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buffer.clear();
-    }
-    Ok(defs)
-}
-
 fn resolve_docx_style(
     style_id: Option<&str>,
     styles: &HashMap<String, DocxStyleDef>,
@@ -1183,159 +1049,6 @@ fn resolve_docx_style_numbering(
     (None, None)
 }
 
-fn resolve_docx_numbering(
-    numbering_id: Option<&str>,
-    numbering_level: Option<u32>,
-    numbering_defs: &DocxNumberingDefs,
-) -> (Option<String>, Option<String>, Option<String>) {
-    let Some(num_id) = numbering_id else {
-        return (None, None, None);
-    };
-    let abstract_id = numbering_defs.num_to_abstract.get(num_id).cloned();
-    let level = numbering_level.unwrap_or(0);
-    let level_def = abstract_id
-        .as_ref()
-        .and_then(|id| numbering_defs.abstract_levels.get(&(id.clone(), level)));
-    (
-        abstract_id,
-        level_def.and_then(|item| item.format.clone()),
-        level_def.and_then(|item| item.text.clone()),
-    )
-}
-
-fn format_docx_alpha(mut value: u32, uppercase: bool) -> String {
-    if value == 0 {
-        return String::new();
-    }
-    let mut chars = Vec::new();
-    while value > 0 {
-        value -= 1;
-        let base = if uppercase { b'A' } else { b'a' };
-        chars.push((base + (value % 26) as u8) as char);
-        value /= 26;
-    }
-    chars.into_iter().rev().collect()
-}
-
-fn format_docx_roman(mut value: u32, uppercase: bool) -> String {
-    if value == 0 || value > 3999 {
-        return value.to_string();
-    }
-    let mut output = String::new();
-    for (amount, marker) in [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ] {
-        while value >= amount {
-            output.push_str(marker);
-            value -= amount;
-        }
-    }
-    if uppercase {
-        output
-    } else {
-        output.to_ascii_lowercase()
-    }
-}
-
-fn format_docx_number(value: u32, format: Option<&str>) -> Option<String> {
-    match format.unwrap_or("decimal") {
-        "none" | "bullet" => None,
-        "upperLetter" => Some(format_docx_alpha(value, true)),
-        "lowerLetter" => Some(format_docx_alpha(value, false)),
-        "upperRoman" => Some(format_docx_roman(value, true)),
-        "lowerRoman" => Some(format_docx_roman(value, false)),
-        "decimalZero" if value < 10 => Some(format!("0{}", value)),
-        _ => Some(value.to_string()),
-    }
-}
-
-fn docx_numbering_start(
-    num_id: &str,
-    level: u32,
-    abstract_id: Option<&str>,
-    numbering_defs: &DocxNumberingDefs,
-) -> u32 {
-    numbering_defs
-        .start_overrides
-        .get(&(num_id.to_string(), level))
-        .copied()
-        .or_else(|| {
-            abstract_id.and_then(|abstract_id| {
-                numbering_defs
-                    .abstract_levels
-                    .get(&(abstract_id.to_string(), level))
-                    .map(|definition| definition.start)
-            })
-        })
-        .unwrap_or(1)
-}
-
-fn render_docx_numbering_label(
-    meta: &DocxParagraphMeta,
-    numbering_defs: &DocxNumberingDefs,
-    counters: &mut HashMap<(String, u32), u32>,
-) -> Option<String> {
-    let num_id = meta.numbering_id.as_deref()?;
-    let level = meta.numbering_level.unwrap_or(0);
-    let abstract_id = meta.abstract_numbering_id.as_deref();
-    let start = docx_numbering_start(num_id, level, abstract_id, numbering_defs);
-    let current_value = {
-        let current = counters
-            .entry((num_id.to_string(), level))
-            .and_modify(|value| *value = value.saturating_add(1))
-            .or_insert(start);
-        *current
-    };
-
-    counters.retain(|(candidate_num_id, candidate_level), _| {
-        candidate_num_id != num_id || *candidate_level <= level
-    });
-
-    let template = meta
-        .numbering_text
-        .clone()
-        .unwrap_or_else(|| format!("%{}.", level + 1));
-    let mut output = template;
-    for placeholder_level in 0..=8u32 {
-        let placeholder = format!("%{}", placeholder_level + 1);
-        if !output.contains(&placeholder) {
-            continue;
-        }
-        let value = counters
-            .get(&(num_id.to_string(), placeholder_level))
-            .copied()
-            .unwrap_or_else(|| {
-                docx_numbering_start(num_id, placeholder_level, abstract_id, numbering_defs)
-            });
-        let format = abstract_id.and_then(|abstract_id| {
-            numbering_defs
-                .abstract_levels
-                .get(&(abstract_id.to_string(), placeholder_level))
-                .and_then(|definition| definition.format.as_deref())
-        });
-        let rendered = format_docx_number(value, format)?;
-        output = output.replace(&placeholder, &rendered);
-    }
-    if output.contains('%') {
-        let rendered = format_docx_number(current_value, meta.numbering_format.as_deref())?;
-        output = rendered;
-    }
-    let label = collapse_whitespace(&output);
-    (!label.is_empty()).then_some(label)
-}
-
 fn text_starts_with_docx_label(text: &str, label: &str) -> bool {
     let normalized_label = label.trim().trim_end_matches(['.', ')', ':', '、']);
     let normalized_text = text.trim_start();
@@ -1348,28 +1061,268 @@ fn text_starts_with_docx_label(text: &str, label: &str) -> bool {
                 .unwrap_or(false))
 }
 
+/// The paragraph currently being read. A text box nests whole paragraphs inside
+/// one, so the outer state is set aside (not overwritten) while the box is read.
+#[derive(Default)]
+struct DocxParagraphState {
+    text: String,
+    /// Content of consecutive underlined runs, classified once the sequence ends.
+    underlined: String,
+    meta: DocxParagraphMeta,
+    text_box_blocks: Vec<DocxRawBlock>,
+}
+
+impl DocxParagraphState {
+    fn push(&mut self, text: &str, underlined: bool) {
+        if underlined {
+            self.underlined.push_str(text);
+        } else {
+            self.flush_underlined(text.chars().next());
+            self.text.push_str(text);
+        }
+    }
+
+    /// Teacher-made papers draw completion blanks as underlined spaces or tabs,
+    /// which whitespace collapsing would otherwise erase. A lone underlined
+    /// space is treated as stray formatting; underlined words are kept as text.
+    fn flush_underlined(&mut self, next: Option<char>) {
+        if self.underlined.is_empty() {
+            return;
+        }
+        let segment = std::mem::take(&mut self.underlined);
+        let content = segment.trim();
+        let wide = segment.contains('\t') || segment.chars().count() >= 2;
+        let padding = segment.chars().count() - content.chars().count();
+        let blank = if content.is_empty() && wide {
+            "____".to_string()
+        } else if !content.is_empty()
+            && content.len() <= 2
+            && content.chars().all(|ch| ch.is_ascii_digit())
+            && (padding >= 4 || segment.contains('\t'))
+        {
+            format!("{content} ____")
+        } else {
+            self.text.push_str(&segment);
+            return;
+        };
+        if self.text.chars().last().is_some_and(char::is_alphanumeric) {
+            self.text.push(' ');
+        }
+        self.text.push_str(&blank);
+        if next.is_some_and(char::is_alphanumeric) {
+            self.text.push(' ');
+        }
+    }
+}
+
+#[derive(Default)]
+struct DocxTableState {
+    rows: Vec<Vec<DocxTableCell>>,
+    row_cells: Vec<DocxTableCell>,
+    cell: DocxTableCell,
+    cell_text: String,
+    in_cell: bool,
+}
+
+fn append_docx_cell_text(cell_text: &mut String, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if !cell_text.is_empty() {
+        cell_text.push('\n');
+    }
+    cell_text.push_str(text);
+}
+
+/// Hand finished blocks to the enclosing table cell, or to the document body.
+fn emit_docx_blocks(
+    finished: Vec<DocxRawBlock>,
+    tables: &mut [DocxTableState],
+    blocks: &mut Vec<DocxRawBlock>,
+) {
+    match tables.last_mut() {
+        Some(table) if table.in_cell => {
+            for block in finished {
+                append_docx_cell_text(&mut table.cell_text, &block.text);
+            }
+        }
+        _ => blocks.extend(finished),
+    }
+}
+
+/// Whether the text after a manual line break (Shift+Enter) opens a new numbered
+/// question or lettered option rather than continuing the previous line.
+fn docx_line_starts_new_item(previous: &str, line: &str) -> bool {
+    let line = line.trim_start();
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if (1..=2).contains(&digits) {
+        let mut rest = line[digits..].chars();
+        return match rest.next() {
+            Some('.' | ')') => !rest.next().is_some_and(|ch| ch.is_ascii_digit()),
+            Some(ch) if ch.is_whitespace() => {
+                let previous = previous.trim();
+                previous.ends_with(['.', '?', '!', ':', '_'])
+                    || previous.starts_with(|ch: char| ch.is_ascii_digit())
+            }
+            _ => false,
+        };
+    }
+    let mut chars = line.chars();
+    matches!(chars.next(), Some('A'..='J'))
+        && matches!(chars.next(), Some('.' | ')'))
+        && chars.next().map_or(true, char::is_whitespace)
+}
+
+fn split_docx_lines(text: &str) -> Vec<String> {
+    let mut lines = Vec::<String>::new();
+    for raw in text.split('\n') {
+        let line = collapse_whitespace(raw);
+        if line.is_empty() {
+            continue;
+        }
+        match lines.last_mut() {
+            Some(previous) if !docx_line_starts_new_item(previous, &line) => {
+                previous.push(' ');
+                previous.push_str(&line);
+            }
+            _ => lines.push(line),
+        }
+    }
+    lines
+}
+
+fn finish_docx_paragraph(
+    mut state: DocxParagraphState,
+    styles: &HashMap<String, DocxStyleDef>,
+    numbering: &DocxNumberingCatalog,
+    counters: &mut DocxNumberingCounters,
+    page_break_before: bool,
+) -> Vec<DocxRawBlock> {
+    state.flush_underlined(None);
+    let mut lines = split_docx_lines(&state.text);
+    let mut meta = state.meta;
+    let (style_name, based_on_style_id, style_heading_level) =
+        resolve_docx_style(meta.style_id.as_deref(), styles);
+    meta.style_name = style_name;
+    meta.based_on_style_id = based_on_style_id;
+    meta.resolved_style_id = meta.style_id.clone();
+    meta.style_heading_level = style_heading_level;
+    if meta.numbering_id.is_none() {
+        let (style_numbering_id, style_numbering_level) =
+            resolve_docx_style_numbering(meta.style_id.as_deref(), styles);
+        meta.numbering_id = style_numbering_id;
+        meta.numbering_level = style_numbering_level;
+    }
+    if let Some(resolved) =
+        numbering.resolve(meta.numbering_id.as_deref(), meta.numbering_level)
+    {
+        let is_bullet = resolved.format.as_deref() == Some("bullet");
+        let mut label = collapse_whitespace(&counters.next_label(numbering, &resolved));
+        // Bullet glyphs from symbol fonts live in the private use area.
+        if is_bullet && label.chars().any(|ch| ('\u{e000}'..='\u{f8ff}').contains(&ch)) {
+            label = "•".to_string();
+        }
+        meta.abstract_numbering_id = resolved.abstract_id;
+        meta.numbering_format = resolved.format;
+        meta.numbering_text = resolved.text;
+        if !label.is_empty() {
+            match lines.first_mut() {
+                Some(first) if !text_starts_with_docx_label(first, &label) => {
+                    *first = format!("{label} {first}");
+                }
+                Some(_) => {}
+                // Word prints the number of an empty list item; dropping it
+                // would hide a question and leave a gap in the sequence.
+                None if !is_bullet => lines.push(label.clone()),
+                None => {}
+            }
+            meta.rendered_numbering_label = Some(label);
+        }
+    }
+    let mut finished = Vec::new();
+    for (index, line) in lines.into_iter().enumerate() {
+        let mut line_meta = meta.clone();
+        // Infer a synthetic heading level from run formatting
+        // (bold/centered/short) when no Heading style applies.
+        line_meta.run_heading_level = line_meta.infer_run_heading_level(&line);
+        line_meta.has_page_break_before = Some(page_break_before && index == 0);
+        finished.push(DocxRawBlock {
+            kind: line_meta.block_kind(),
+            text: line,
+            table: None,
+            layout_hints: line_meta.layout_hints(),
+        });
+    }
+    finished.extend(state.text_box_blocks);
+    finished
+}
+
+/// Resolve `w:sym`. Symbol fonts use font-specific code points, so only known
+/// glyphs are translated; anything else stays visible as U+FFFD with a warning.
+fn docx_symbol(font: &str, code: &str, warnings: &mut Vec<String>) -> String {
+    let value = u32::from_str_radix(code, 16).unwrap_or(0);
+    let font_lower = font.to_ascii_lowercase();
+    let symbol_font = ["symbol", "wingdings", "webdings"]
+        .iter()
+        .any(|name| font_lower.starts_with(name));
+    let mapped = if font_lower == "symbol" {
+        match value & 0xff {
+            0x2d => Some('−'),
+            0xa3 => Some('≤'),
+            0xae => Some('→'),
+            0xb0 => Some('°'),
+            0xb1 => Some('±'),
+            0xb3 => Some('≥'),
+            0xb4 => Some('×'),
+            0xb7 => Some('•'),
+            0xb8 => Some('÷'),
+            _ => None,
+        }
+    } else if font_lower == "wingdings" {
+        match value & 0xff {
+            0x6f | 0xa8 => Some('□'),
+            0xfc => Some('✓'),
+            0xfe => Some('☑'),
+            _ => None,
+        }
+    } else if !symbol_font && !(0xe000..=0xf8ff).contains(&value) {
+        char::from_u32(value).filter(|ch| !ch.is_control())
+    } else {
+        None
+    };
+    match mapped {
+        Some(ch) => ch.to_string(),
+        None => {
+            warnings.push(format!(
+                "DOCX symbol {code} in font '{font}' could not be translated and is shown as \u{fffd}; check the source."
+            ));
+            "\u{fffd}".to_string()
+        }
+    }
+}
+
 fn parse_docx_document_xml(
     document_xml: &[u8],
     styles: &HashMap<String, DocxStyleDef>,
-    numbering_defs: &DocxNumberingDefs,
+    numbering: &DocxNumberingCatalog,
+    warnings: &mut Vec<String>,
 ) -> CommandResult<Vec<DocxRawBlock>> {
     let mut reader = Reader::from_reader(document_xml);
     reader.config_mut().trim_text(false);
     let mut buffer = Vec::new();
     let mut blocks = Vec::<DocxRawBlock>::new();
-    let mut in_table = false;
-    let mut in_cell = false;
-    let mut paragraph_text = String::new();
-    let mut cell_text = String::new();
-    let mut row_cells = Vec::<DocxTableCell>::new();
-    let mut table_rows = Vec::<Vec<DocxTableCell>>::new();
-    let mut current_cell = DocxTableCell::default();
-    let mut paragraph_meta = DocxParagraphMeta::default();
+    let mut tables = Vec::<DocxTableState>::new();
+    let mut paragraph = None::<DocxParagraphState>;
+    // Body state set aside while reading the content of a text box.
+    let mut outer_stories = Vec::<(
+        Vec<DocxTableState>,
+        Option<DocxParagraphState>,
+        Vec<DocxRawBlock>,
+    )>::new();
     let mut active_section_columns = None::<DocxSectionColumns>;
     let mut in_paragraph_properties = false;
     let mut in_numbering_properties = false;
     let mut in_section_properties = false;
-    let mut in_table_cell_properties = false;
     // Run-level formatting tracking. w:rPr lives inside w:r and is distinct
     // from w:pPr (paragraph properties). We accumulate bold/italic/font-size
     // across runs so a paragraph is considered bold if ANY run is bold.
@@ -1377,85 +1330,153 @@ fn parse_docx_document_xml(
     let mut in_run_properties = false;
     let mut run_is_bold = false;
     let mut run_is_italic = false;
+    let mut run_is_underlined = false;
     let mut run_font_size: Option<u32> = None;
     let mut pending_page_break = false;
-    let mut in_paragraph = false;
     let mut in_text_node = false;
-    let mut numbering_counters = HashMap::<(String, u32), u32>::new();
+    let mut numbering_counters = DocxNumberingCounters::default();
+    // Depth inside a subtree whose content is not part of the visible document.
+    let mut skip_depth = 0_usize;
+    // One entry per open mc:AlternateContent: has a branch already produced
+    // content, and how much content existed when the current branch began.
+    let mut alternates = Vec::<(bool, usize)>::new();
+    let mut content_count = 0_usize;
 
     loop {
-        match reader
+        let event = reader
             .read_event_into(&mut buffer)
-            .map_err(|error| format!("docx_xml_read_failed:{}", error))?
-        {
-            Event::Start(event) => {
+            .map_err(|error| format!("docx_xml_read_failed:{}", error))?;
+        if skip_depth > 0 {
+            match event {
+                Event::Start(_) => skip_depth += 1,
+                Event::End(_) => skip_depth -= 1,
+                Event::Eof => break,
+                _ => {}
+            }
+            buffer.clear();
+            continue;
+        }
+        let is_empty_element = matches!(event, Event::Empty(_));
+        let mut text = None::<String>;
+        match event {
+            Event::Start(event) | Event::Empty(event) => {
                 let name = event.name().as_ref().to_vec();
-                if is_word_tag(&name, b"tbl") {
-                    in_table = true;
-                    table_rows.clear();
-                } else if is_word_tag(&name, b"tr") && in_table {
-                    row_cells.clear();
-                } else if is_word_tag(&name, b"tc") && in_table {
-                    in_cell = true;
-                    cell_text.clear();
-                    current_cell = DocxTableCell::default();
-                } else if is_word_tag(&name, b"tcPr") && in_cell {
-                    in_table_cell_properties = true;
-                } else if is_word_tag(&name, b"gridSpan") && (in_table_cell_properties || in_cell) {
-                    current_cell.col_span =
-                        attr_value(&event, b"val").and_then(|value| value.parse().ok());
-                } else if is_word_tag(&name, b"vMerge") && (in_table_cell_properties || in_cell) {
-                    current_cell.vertical_merge =
-                        Some(attr_value(&event, b"val").unwrap_or_else(|| "continue".to_string()));
-                } else if is_word_tag(&name, b"p") {
-                    in_paragraph = true;
-                    paragraph_text.clear();
-                    paragraph_meta = DocxParagraphMeta::default();
-                    paragraph_meta.section_columns = active_section_columns.clone();
-                } else if is_word_tag(&name, b"pPr") {
+                let tag = |tag: &[u8]| is_word_tag(&name, tag);
+                let opens = !is_empty_element;
+                let toggle = || {
+                    attr_value(&event, b"val")
+                        .map(|value| value != "0" && !value.eq_ignore_ascii_case("false"))
+                        .unwrap_or(true)
+                };
+                // Tracked deletions, moved-away text and recorded previous
+                // formatting must not be read as current content.
+                if opens
+                    && [
+                        &b"del"[..],
+                        b"moveFrom",
+                        b"pPrChange",
+                        b"rPrChange",
+                        b"sectPrChange",
+                        b"tblPrChange",
+                        b"trPrChange",
+                        b"tcPrChange",
+                    ]
+                    .iter()
+                    .any(|item| tag(item))
+                {
+                    skip_depth = 1;
+                } else if tag(b"AlternateContent") && opens {
+                    alternates.push((false, content_count));
+                } else if (tag(b"Choice") || tag(b"Fallback")) && opens {
+                    if let Some(alternate) = alternates.last_mut() {
+                        if alternate.0 {
+                            skip_depth = 1;
+                        } else {
+                            alternate.1 = content_count;
+                        }
+                    }
+                } else if tag(b"txbxContent") && opens {
+                    outer_stories.push((
+                        std::mem::take(&mut tables),
+                        paragraph.take(),
+                        std::mem::take(&mut blocks),
+                    ));
+                    in_run = false;
+                } else if tag(b"tbl") && opens {
+                    tables.push(DocxTableState::default());
+                } else if tag(b"tr") && opens {
+                    if let Some(table) = tables.last_mut() {
+                        table.row_cells.clear();
+                    }
+                } else if tag(b"tc") && opens {
+                    if let Some(table) = tables.last_mut() {
+                        table.in_cell = true;
+                        table.cell_text.clear();
+                        table.cell = DocxTableCell::default();
+                    }
+                } else if tag(b"gridSpan") {
+                    if let Some(table) = tables.last_mut().filter(|table| table.in_cell) {
+                        table.cell.col_span =
+                            attr_value(&event, b"val").and_then(|value| value.parse().ok());
+                    }
+                } else if tag(b"vMerge") {
+                    if let Some(table) = tables.last_mut().filter(|table| table.in_cell) {
+                        table.cell.vertical_merge = Some(
+                            attr_value(&event, b"val").unwrap_or_else(|| "continue".to_string()),
+                        );
+                    }
+                } else if tag(b"p") && opens {
+                    let mut state = DocxParagraphState::default();
+                    state.meta.section_columns = active_section_columns.clone();
+                    paragraph = Some(state);
+                } else if tag(b"pPr") && opens {
                     in_paragraph_properties = true;
-                } else if is_word_tag(&name, b"numPr") && in_paragraph_properties {
+                } else if tag(b"numPr") && opens && in_paragraph_properties {
                     in_numbering_properties = true;
-                } else if is_word_tag(&name, b"sectPr") {
+                } else if tag(b"sectPr") && opens {
                     in_section_properties = true;
                     // A sectPr inside a paragraph's pPr marks a page/section
                     // break that precedes this paragraph's content visually.
                     if in_paragraph_properties {
                         pending_page_break = true;
                     }
-                } else if is_word_tag(&name, b"r") {
+                } else if tag(b"r") && opens {
                     in_run = true;
                     run_is_bold = false;
                     run_is_italic = false;
+                    run_is_underlined = false;
                     run_font_size = None;
-                } else if is_word_tag(&name, b"rPr") && in_run {
+                } else if tag(b"rPr") && opens && in_run {
                     in_run_properties = true;
-                } else if is_word_tag(&name, b"t") {
+                } else if tag(b"t") && opens {
                     in_text_node = true;
-                } else if is_word_tag(&name, b"b") || is_word_tag(&name, b"bCs") {
-                    if in_run_properties {
-                        run_is_bold = attr_value(&event, b"val")
-                            .map(|value| value != "0" && !value.eq_ignore_ascii_case("false"))
-                            .unwrap_or(true);
-                    }
-                } else if is_word_tag(&name, b"i") || is_word_tag(&name, b"iCs") {
-                    if in_run_properties {
-                        run_is_italic = attr_value(&event, b"val")
-                            .map(|value| value != "0" && !value.eq_ignore_ascii_case("false"))
-                            .unwrap_or(true);
-                    }
-                } else if is_word_tag(&name, b"sz") && in_run_properties {
+                } else if (tag(b"b") || tag(b"bCs")) && in_run_properties {
+                    run_is_bold = toggle();
+                } else if (tag(b"i") || tag(b"iCs")) && in_run_properties {
+                    run_is_italic = toggle();
+                } else if tag(b"u") && in_run_properties {
+                    run_is_underlined =
+                        !matches!(attr_value(&event, b"val").as_deref(), Some("none"));
+                } else if tag(b"sz") && in_run_properties {
                     run_font_size = attr_value(&event, b"val").and_then(|value| value.parse().ok());
-                } else if is_word_tag(&name, b"jc") && in_paragraph_properties {
-                    paragraph_meta.justification = attr_value(&event, b"val");
-                } else if is_word_tag(&name, b"pStyle") && in_paragraph_properties {
-                    paragraph_meta.style_id = attr_value(&event, b"val");
-                } else if is_word_tag(&name, b"ilvl") && in_numbering_properties {
-                    paragraph_meta.numbering_level =
-                        attr_value(&event, b"val").and_then(|value| value.parse::<u32>().ok());
-                } else if is_word_tag(&name, b"numId") && in_numbering_properties {
-                    paragraph_meta.numbering_id = attr_value(&event, b"val");
-                } else if is_word_tag(&name, b"cols") && in_section_properties {
+                } else if tag(b"jc") && in_paragraph_properties {
+                    if let Some(state) = paragraph.as_mut() {
+                        state.meta.justification = attr_value(&event, b"val");
+                    }
+                } else if tag(b"pStyle") && in_paragraph_properties {
+                    if let Some(state) = paragraph.as_mut() {
+                        state.meta.style_id = attr_value(&event, b"val");
+                    }
+                } else if tag(b"ilvl") && in_numbering_properties {
+                    if let Some(state) = paragraph.as_mut() {
+                        state.meta.numbering_level =
+                            attr_value(&event, b"val").and_then(|value| value.parse::<u32>().ok());
+                    }
+                } else if tag(b"numId") && in_numbering_properties {
+                    if let Some(state) = paragraph.as_mut() {
+                        state.meta.numbering_id = attr_value(&event, b"val");
+                    }
+                } else if tag(b"cols") && in_section_properties {
                     let columns = DocxSectionColumns {
                         count: attr_value(&event, b"num").and_then(|value| value.parse().ok()),
                         space_twips: attr_value(&event, b"space")
@@ -1463,211 +1484,158 @@ fn parse_docx_document_xml(
                         equal_width: attr_value(&event, b"equalWidth")
                             .map(|value| value != "0" && !value.eq_ignore_ascii_case("false")),
                     };
-                    paragraph_meta.section_columns = Some(columns.clone());
+                    if let Some(state) = paragraph.as_mut() {
+                        state.meta.section_columns = Some(columns.clone());
+                    }
                     active_section_columns = Some(columns);
-                } else if is_word_tag(&name, b"gridSpan") && (in_table_cell_properties || in_cell) {
-                    current_cell.col_span =
-                        attr_value(&event, b"val").and_then(|value| value.parse().ok());
-                } else if is_word_tag(&name, b"vMerge") && (in_table_cell_properties || in_cell) {
-                    current_cell.vertical_merge =
-                        Some(attr_value(&event, b"val").unwrap_or_else(|| "continue".to_string()));
-                } else if is_word_tag(&name, b"tab")
-                    || is_word_tag(&name, b"br")
-                    || is_word_tag(&name, b"cr")
-                {
-                    if in_paragraph {
-                        paragraph_text.push(' ');
-                    }
-                }
-            }
-            Event::Empty(event) => {
-                let name = event.name().as_ref().to_vec();
-                if is_word_tag(&name, b"pStyle") && in_paragraph_properties {
-                    paragraph_meta.style_id = attr_value(&event, b"val");
-                } else if is_word_tag(&name, b"ilvl") && in_numbering_properties {
-                    paragraph_meta.numbering_level =
-                        attr_value(&event, b"val").and_then(|value| value.parse::<u32>().ok());
-                } else if is_word_tag(&name, b"numId") && in_numbering_properties {
-                    paragraph_meta.numbering_id = attr_value(&event, b"val");
-                } else if is_word_tag(&name, b"b") || is_word_tag(&name, b"bCs") {
-                    if in_run_properties {
-                        run_is_bold = attr_value(&event, b"val")
-                            .map(|value| value != "0" && !value.eq_ignore_ascii_case("false"))
-                            .unwrap_or(true);
-                    }
-                } else if is_word_tag(&name, b"i") || is_word_tag(&name, b"iCs") {
-                    if in_run_properties {
-                        run_is_italic = attr_value(&event, b"val")
-                            .map(|value| value != "0" && !value.eq_ignore_ascii_case("false"))
-                            .unwrap_or(true);
-                    }
-                } else if is_word_tag(&name, b"sz") && in_run_properties {
-                    run_font_size = attr_value(&event, b"val").and_then(|value| value.parse().ok());
-                } else if is_word_tag(&name, b"jc") && in_paragraph_properties {
-                    paragraph_meta.justification = attr_value(&event, b"val");
-                } else if is_word_tag(&name, b"br") || is_word_tag(&name, b"lastRenderedPageBreak")
-                {
-                    if in_paragraph {
-                        paragraph_text.push(' ');
-                    }
-                } else if is_word_tag(&name, b"cols") && in_section_properties {
-                    let columns = DocxSectionColumns {
-                        count: attr_value(&event, b"num").and_then(|value| value.parse().ok()),
-                        space_twips: attr_value(&event, b"space")
-                            .and_then(|value| value.parse().ok()),
-                        equal_width: attr_value(&event, b"equalWidth")
-                            .map(|value| value != "0" && !value.eq_ignore_ascii_case("false")),
+                } else if let (true, Some(state)) = (in_run, paragraph.as_mut()) {
+                    let content = if tag(b"tab") || tag(b"ptab") {
+                        Some("\t".to_string())
+                    } else if tag(b"br") || tag(b"cr") {
+                        Some("\n".to_string())
+                    } else if tag(b"noBreakHyphen") {
+                        Some("-".to_string())
+                    } else if tag(b"sym") {
+                        Some(docx_symbol(
+                            &attr_value(&event, b"font").unwrap_or_default(),
+                            &attr_value(&event, b"char").unwrap_or_default(),
+                            warnings,
+                        ))
+                    } else {
+                        // w:softHyphen is invisible unless a line wraps there.
+                        None
                     };
-                    paragraph_meta.section_columns = Some(columns.clone());
-                    active_section_columns = Some(columns);
-                } else if is_word_tag(&name, b"gridSpan") && (in_table_cell_properties || in_cell) {
-                    current_cell.col_span =
-                        attr_value(&event, b"val").and_then(|value| value.parse().ok());
-                } else if is_word_tag(&name, b"vMerge") && (in_table_cell_properties || in_cell) {
-                    current_cell.vertical_merge =
-                        Some(attr_value(&event, b"val").unwrap_or_else(|| "continue".to_string()));
-                } else if is_word_tag(&name, b"tab")
-                    || is_word_tag(&name, b"br")
-                    || is_word_tag(&name, b"cr")
-                {
-                    if in_paragraph {
-                        paragraph_text.push(' ');
+                    if let Some(content) = content {
+                        content_count += 1;
+                        // A line break is layout, not part of a drawn blank.
+                        state.push(&content, run_is_underlined && content != "\n");
                     }
                 }
             }
-            Event::Text(event) => {
-                if in_text_node {
-                    let text = event
+            Event::Text(event) if in_text_node => {
+                text = Some(
+                    event
                         .decode()
-                        .map_err(|error| format!("docx_text_decode_failed:{}", error))?;
-                    paragraph_text.push_str(&text);
-                }
+                        .map_err(|error| format!("docx_text_decode_failed:{}", error))?
+                        .into_owned(),
+                );
+            }
+            Event::CData(event) if in_text_node => {
+                text = Some(
+                    event
+                        .decode()
+                        .map_err(|error| format!("docx_text_decode_failed:{}", error))?
+                        .into_owned(),
+                );
+            }
+            // quick-xml reports `&amp;`, `&#x2019;` and friends as their own events.
+            Event::GeneralRef(event) if in_text_node => {
+                text = Some(decode_general_reference(&String::from_utf8_lossy(
+                    event.as_ref(),
+                )));
             }
             Event::End(event) => {
                 let name = event.name().as_ref().to_vec();
-                if is_word_tag(&name, b"p") {
-                    let collapsed = collapse_whitespace(&paragraph_text);
-                    if !collapsed.is_empty() {
-                        let mut resolved_meta = paragraph_meta.clone();
-                        let (style_name, based_on_style_id, style_heading_level) =
-                            resolve_docx_style(resolved_meta.style_id.as_deref(), styles);
-                        resolved_meta.style_name = style_name;
-                        resolved_meta.based_on_style_id = based_on_style_id;
-                        resolved_meta.resolved_style_id = resolved_meta.style_id.clone();
-                        resolved_meta.style_heading_level = style_heading_level;
-                        if resolved_meta.numbering_id.is_none() {
-                            let (style_numbering_id, style_numbering_level) =
-                                resolve_docx_style_numbering(
-                                    resolved_meta.style_id.as_deref(),
-                                    styles,
-                                );
-                            resolved_meta.numbering_id = style_numbering_id;
-                            resolved_meta.numbering_level = style_numbering_level;
-                        }
-                        let (abstract_id, numbering_format, numbering_text) =
-                            resolve_docx_numbering(
-                                resolved_meta.numbering_id.as_deref(),
-                                resolved_meta.numbering_level,
-                                numbering_defs,
-                            );
-                        resolved_meta.abstract_numbering_id = abstract_id;
-                        resolved_meta.numbering_format = numbering_format;
-                        resolved_meta.numbering_text = numbering_text;
-                        let numbering_label = render_docx_numbering_label(
-                            &resolved_meta,
-                            numbering_defs,
+                let tag = |tag: &[u8]| is_word_tag(&name, tag);
+                if tag(b"p") {
+                    if let Some(state) = paragraph.take() {
+                        let finished = finish_docx_paragraph(
+                            state,
+                            styles,
+                            numbering,
                             &mut numbering_counters,
+                            pending_page_break,
                         );
-                        resolved_meta.rendered_numbering_label = numbering_label.clone();
-                        let visible_text = numbering_label
-                            .filter(|label| !text_starts_with_docx_label(&collapsed, label))
-                            .map(|label| format!("{} {}", label, collapsed))
-                            .unwrap_or_else(|| collapsed.clone());
-                        if in_cell {
-                            if !cell_text.is_empty() {
-                                cell_text.push('\n');
-                            }
-                            cell_text.push_str(&visible_text);
-                        } else if !in_table {
-                            // Infer a synthetic heading level from run formatting
-                            // (bold/centered/short) when no Heading style applies.
-                            resolved_meta.run_heading_level =
-                                resolved_meta.infer_run_heading_level(&visible_text);
-                            resolved_meta.has_page_break_before = Some(pending_page_break);
-                            blocks.push(DocxRawBlock {
-                                kind: resolved_meta.block_kind(),
-                                text: visible_text,
-                                table: None,
-                                layout_hints: resolved_meta.layout_hints(),
-                            });
+                        emit_docx_blocks(finished, &mut tables, &mut blocks);
+                    }
+                    pending_page_break = false;
+                } else if tag(b"txbxContent") {
+                    if let Some((outer_tables, outer_paragraph, outer_blocks)) = outer_stories.pop()
+                    {
+                        let boxed = std::mem::replace(&mut blocks, outer_blocks);
+                        tables = outer_tables;
+                        paragraph = outer_paragraph;
+                        match paragraph.as_mut() {
+                            Some(state) => state.text_box_blocks.extend(boxed),
+                            None => emit_docx_blocks(boxed, &mut tables, &mut blocks),
                         }
                     }
-                    paragraph_text.clear();
-                    in_paragraph = false;
-                    pending_page_break = false;
-                } else if is_word_tag(&name, b"r") {
+                } else if tag(b"Choice") {
+                    if let Some(alternate) = alternates.last_mut() {
+                        alternate.0 |= content_count > alternate.1;
+                    }
+                } else if tag(b"AlternateContent") {
+                    alternates.pop();
+                } else if tag(b"r") {
                     // Fold this run's formatting into the paragraph aggregate.
-                    if run_is_bold {
-                        paragraph_meta.is_bold = Some(true);
-                    } else if paragraph_meta.is_bold.is_none() {
-                        paragraph_meta.is_bold = Some(false);
-                    }
-                    if run_is_italic {
-                        paragraph_meta.is_italic = Some(true);
-                    } else if paragraph_meta.is_italic.is_none() {
-                        paragraph_meta.is_italic = Some(false);
-                    }
-                    if let Some(size) = run_font_size {
-                        paragraph_meta.max_font_size_half_pts = Some(
-                            paragraph_meta
-                                .max_font_size_half_pts
-                                .map(|existing| existing.max(size))
-                                .unwrap_or(size),
-                        );
-                        paragraph_meta.min_font_size_half_pts = Some(
-                            paragraph_meta
-                                .min_font_size_half_pts
-                                .map(|existing| existing.min(size))
-                                .unwrap_or(size),
-                        );
+                    if let Some(state) = paragraph.as_mut() {
+                        let meta = &mut state.meta;
+                        meta.is_bold = Some(run_is_bold || meta.is_bold == Some(true));
+                        meta.is_italic = Some(run_is_italic || meta.is_italic == Some(true));
+                        if let Some(size) = run_font_size {
+                            meta.max_font_size_half_pts = Some(
+                                meta.max_font_size_half_pts
+                                    .map_or(size, |existing| existing.max(size)),
+                            );
+                            meta.min_font_size_half_pts = Some(
+                                meta.min_font_size_half_pts
+                                    .map_or(size, |existing| existing.min(size)),
+                            );
+                        }
                     }
                     in_run = false;
                     in_run_properties = false;
-                } else if is_word_tag(&name, b"rPr") {
+                } else if tag(b"rPr") {
                     in_run_properties = false;
-                } else if is_word_tag(&name, b"t") {
+                } else if tag(b"t") {
                     in_text_node = false;
-                } else if is_word_tag(&name, b"tc") && in_table {
-                    current_cell.text = collapse_whitespace(&cell_text);
-                    row_cells.push(current_cell.clone());
-                    cell_text.clear();
-                    current_cell = DocxTableCell::default();
-                    in_table_cell_properties = false;
-                    in_cell = false;
-                } else if is_word_tag(&name, b"tr") && in_table {
-                    if row_cells.iter().any(|cell| !cell.text.is_empty()) {
-                        table_rows.push(row_cells.clone());
+                } else if tag(b"tc") {
+                    if let Some(table) = tables.last_mut() {
+                        let mut cell = std::mem::take(&mut table.cell);
+                        cell.text = collapse_whitespace(&table.cell_text);
+                        table.row_cells.push(cell);
+                        table.cell_text.clear();
+                        table.in_cell = false;
                     }
-                    row_cells.clear();
-                } else if is_word_tag(&name, b"tbl") {
-                    push_docx_table_block(&mut blocks, &table_rows);
-                    in_table = false;
-                    in_cell = false;
-                    table_rows.clear();
-                    row_cells.clear();
-                    cell_text.clear();
-                } else if is_word_tag(&name, b"numPr") {
+                } else if tag(b"tr") {
+                    if let Some(table) = tables.last_mut() {
+                        let row = std::mem::take(&mut table.row_cells);
+                        if row.iter().any(|cell| !cell.text.is_empty()) {
+                            table.rows.push(row);
+                        }
+                    }
+                } else if tag(b"tbl") {
+                    if let Some(table) = tables.pop() {
+                        match tables.last_mut() {
+                            // A nested table stays readable inside its parent cell.
+                            Some(parent) => {
+                                for row in &table.rows {
+                                    let line = row
+                                        .iter()
+                                        .map(|cell| cell.text.as_str())
+                                        .filter(|text| !text.is_empty())
+                                        .collect::<Vec<_>>()
+                                        .join(" ");
+                                    append_docx_cell_text(&mut parent.cell_text, &line);
+                                }
+                            }
+                            None => push_docx_table_block(&mut blocks, &table.rows),
+                        }
+                    }
+                } else if tag(b"numPr") {
                     in_numbering_properties = false;
-                } else if is_word_tag(&name, b"pPr") {
+                } else if tag(b"pPr") {
                     in_paragraph_properties = false;
-                } else if is_word_tag(&name, b"sectPr") {
+                } else if tag(b"sectPr") {
                     in_section_properties = false;
-                } else if is_word_tag(&name, b"tcPr") {
-                    in_table_cell_properties = false;
                 }
             }
             Event::Eof => break,
             _ => {}
+        }
+        if let (Some(text), Some(state)) = (text, paragraph.as_mut()) {
+            content_count += 1;
+            state.push(&text, run_is_underlined);
         }
         buffer.clear();
     }
@@ -1694,9 +1662,10 @@ fn parse_docx_with_rust_ooxml(
     if let Some(styles_xml) = package.part_bytes("word/styles.xml") {
         styles = parse_docx_styles_xml(styles_xml)?;
     }
-    let mut numbering_defs = DocxNumberingDefs::default();
+    let mut numbering = DocxNumberingCatalog::default();
     if let Some(numbering_xml) = package.part_bytes("word/numbering.xml") {
-        numbering_defs = parse_docx_numbering_xml(numbering_xml)?;
+        numbering = DocxNumberingCatalog::parse(numbering_xml)
+            .map_err(|error| format!("docx_numbering_xml_read_failed:{}", error))?;
     }
 
     let mut warnings = Vec::<String>::new();
@@ -1710,7 +1679,8 @@ fn parse_docx_with_rust_ooxml(
                 .to_string(),
         );
     }
-    let mut raw_blocks = parse_docx_document_xml(&document_xml, &styles, &numbering_defs)?;
+    let mut raw_blocks =
+        parse_docx_document_xml(&document_xml, &styles, &numbering, &mut warnings)?;
     if raw_blocks.is_empty() {
         warnings.push(
             "DOCX contains no extractable paragraphs or tables; manual review required".to_string(),
@@ -2953,3 +2923,6 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+#[path = "parser_docx_tests.rs"]
+mod docx_tests;

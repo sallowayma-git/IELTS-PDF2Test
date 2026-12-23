@@ -732,75 +732,8 @@ fn dynamic_reading_order_cmp(left: &Value, right: &Value) -> std::cmp::Ordering 
         .then_with(|| dynamic_block_original_order(left).cmp(&dynamic_block_original_order(right)))
 }
 
-fn find_question_word(text: &str) -> Option<(usize, usize)> {
-    let lower = text.to_lowercase();
-    if let Some(index) = lower.find("questions") {
-        Some((index, "questions".len()))
-    } else {
-        lower
-            .find("question")
-            .map(|index| (index, "question".len()))
-    }
-}
-
-fn parse_number_after(text: &str, start: usize) -> Option<(u32, usize)> {
-    let mut index = start.min(text.len());
-    while let Some(ch) = text[index..].chars().next() {
-        if ch.is_whitespace() || matches!(ch, ':' | '#' | '.' | ')') {
-            index += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    let number_start = index;
-    while let Some(ch) = text[index..].chars().next() {
-        if ch.is_ascii_digit() {
-            index += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    if index == number_start {
-        return None;
-    }
-    text[number_start..index]
-        .parse::<u32>()
-        .ok()
-        .map(|value| (value, index))
-}
-
 fn detect_dynamic_question_range(text: &str) -> Option<(u32, u32)> {
-    let (word_index, word_len) = find_question_word(text)?;
-    let (start, mut index) = parse_number_after(text, word_index + word_len)?;
-    while let Some(ch) = text[index..].chars().next() {
-        if ch.is_whitespace() {
-            index += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    if let Some(ch) = text[index..].chars().next() {
-        if matches!(ch, '-' | '\u{2013}' | '\u{2014}') {
-            if let Some((end, _)) = parse_number_after(text, index + ch.len_utf8()) {
-                return Some((start, end));
-            }
-        }
-    }
-    let after_first = text[index..].to_lowercase();
-    let trimmed = after_first.trim_start();
-    if let Some(rest) = trimmed.strip_prefix("and") {
-        if rest
-            .chars()
-            .next()
-            .map(|ch| ch.is_whitespace())
-            .unwrap_or(false)
-        {
-            if let Some((end, _)) = parse_number_after(rest, 0) {
-                return Some((start, end));
-            }
-        }
-    }
-    Some((start, start))
+    crate::ielts_grammar::question_number::leading_question_range(text)
 }
 
 pub(crate) fn is_dynamic_umbrella_question_range(text: &str) -> bool {
@@ -1053,10 +986,10 @@ fn is_dynamic_question_heading_text(text: &str) -> bool {
 
 fn detect_dynamic_question_heading_range(text: &str) -> Option<(u32, u32)> {
     if is_dynamic_question_heading_text(text) {
-        detect_dynamic_question_range(text)
-    } else {
-        None
+        return detect_dynamic_question_range(text);
     }
+    let position = crate::ielts_grammar::instruction_signature::embedded_heading_position(text)?;
+    detect_dynamic_question_range(&text[position..])
 }
 
 fn infer_dynamic_group_range_end(
@@ -1699,27 +1632,16 @@ fn dynamic_heading_options_for_text(text: &str) -> Vec<String> {
 }
 
 fn dynamic_selection_count(text: &str) -> Option<u32> {
-    let lower = text.to_lowercase();
-    if lower.contains("choose three") || lower.contains("three letters") {
-        Some(3)
-    } else if lower.contains("choose two") || lower.contains("two letters") {
-        Some(2)
-    } else {
-        None
-    }
+    crate::ielts_grammar::instruction_signature::selection_cardinality(&text.to_lowercase())
+        .and_then(|cardinality| cardinality.exact)
+        .filter(|count| matches!(count, 2 | 3))
 }
 
 fn dynamic_option_reuse_rule(kind: &str, text: &str) -> (bool, Option<String>) {
     let lower = text.to_lowercase();
-    if lower.contains("may use any letter more than once")
-        || lower.contains("may be used more than once")
-        || lower.contains("use any letter more than once")
-    {
-        return (true, None);
-    }
-    if lower.contains("each option may be used once only")
-        || lower.contains("use each letter once only")
-        || lower.contains("each letter may be used once only")
+    // `may not use any letter more than once` contains the permissive wording.
+    if lower.contains("more than once")
+        && crate::ielts_grammar::instruction_signature::stated_reuse(&lower) == Some(false)
     {
         return (false, None);
     }
@@ -1735,6 +1657,9 @@ fn dynamic_option_reuse_rule(kind: &str, text: &str) -> (bool, Option<String>) {
         _ => (false, None),
     }
 }
+
+const DYNAMIC_TASK_TYPE_UNRECOGNISED: &str =
+    "Task type was not recognised from the instructions; defaulted to short answer.";
 
 fn classify_dynamic_group(text: &str, block_ids: &[String]) -> GroupClassificationV1 {
     let kind = detect_dynamic_group_kind(text).to_string();
@@ -1804,7 +1729,14 @@ fn classify_dynamic_group(text: &str, block_ids: &[String]) -> GroupClassificati
             max_selections: None,
         },
     };
-    let confidence = if warnings.is_empty() {
+    let unrecognised = crate::ielts_grammar::classify_instruction_task_type(text).is_none()
+        && !text.to_lowercase().contains("answer the questions");
+    if unrecognised {
+        warnings.push(DYNAMIC_TASK_TYPE_UNRECOGNISED.to_string());
+    }
+    let confidence = if unrecognised {
+        0.5
+    } else if warnings.is_empty() {
         0.82
     } else if lower.contains("may be used more than once")
         || lower.contains("use each letter once only")
@@ -1903,7 +1835,12 @@ fn reconcile_dynamic_group_range_with_source_anchors(
     }
 }
 
-fn normalize_dynamic_group_ranges(groups: &mut Vec<SplitGroupCandidateV1>, blocks: &[Value]) {
+/// Returns review issues for groups that could not be kept.
+fn normalize_dynamic_group_ranges(
+    groups: &mut Vec<SplitGroupCandidateV1>,
+    blocks: &[Value],
+) -> Vec<String> {
+    let mut issues = Vec::new();
     for candidate in groups.iter_mut() {
         reconcile_dynamic_group_range_with_source_anchors(candidate, blocks);
     }
@@ -1914,6 +1851,11 @@ fn normalize_dynamic_group_ranges(groups: &mut Vec<SplitGroupCandidateV1>, block
     for mut candidate in candidates {
         let [start, end] = candidate.question_range;
         if end <= previous_end {
+            issues.push(format!(
+                "QUESTION_GROUP_NUMBERS_REPEATED: \"{}\" reuses question numbers already assigned (a second test or a repeated heading); its blocks [{}] were not turned into a group. Split the source or add the questions manually.",
+                candidate.heading,
+                candidate.block_ids.join(", ")
+            ));
             continue;
         }
         if start <= previous_end && end > previous_end {
@@ -1961,6 +1903,7 @@ fn normalize_dynamic_group_ranges(groups: &mut Vec<SplitGroupCandidateV1>, block
         candidate.group_id = format!("group-{}", index + 1);
     }
     *groups = normalized;
+    issues
 }
 
 /// Choice prompts and their declared option run are sometimes omitted from a
@@ -3290,14 +3233,26 @@ fn lettered_run_matches_declared_bank(blocks: &[Value], index: usize, declared: 
 }
 
 fn dynamic_leading_question_marker(text: &str) -> Option<(u32, usize)> {
-    let normalized = collapse_whitespace(text);
+    let collapsed = collapse_whitespace(text);
+    // Full-width `１．` reads as `1.`; offsets are mapped back by char count.
+    let normalized = collapsed
+        .chars()
+        .map(crate::ielts_grammar::question_number::fold_width)
+        .collect::<String>();
     let first = normalized.split_whitespace().next()?;
-    let marker_start = first
+    let mut marker_start = first
         .chars()
         .next()
         .filter(|ch| matches!(ch, '(' | '['))
         .map(char::len_utf8)
         .unwrap_or(0);
+    // `Q1`, `Q1.`
+    if first[marker_start..]
+        .strip_prefix('Q')
+        .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_digit()))
+    {
+        marker_start += 1;
+    }
     let trimmed = &first[marker_start..];
     let digits_end = trimmed
         .char_indices()
@@ -3324,6 +3279,10 @@ fn dynamic_leading_question_marker(text: &str) -> Option<(u32, usize)> {
                 || ch.is_ascii_uppercase()
         })
         .unwrap_or(true);
+    let marker_end = collapsed
+        .char_indices()
+        .nth(normalized[..marker_end].chars().count())
+        .map_or(collapsed.len(), |(index, _)| index);
     valid_boundary.then_some((value, marker_end))
 }
 
@@ -4219,6 +4178,71 @@ fn make_dynamic_numbered_group_candidates(blocks: &[Value]) -> Vec<SplitGroupCan
     candidates
 }
 
+#[derive(Debug, Clone, Copy)]
+struct DynamicGroupHeading {
+    index: usize,
+    start: u32,
+    end: u32,
+    inferred: bool,
+}
+
+/// Group boundaries: printed range headings (a heading repeated as a page
+/// continuation does not open a second group), plus instructed number runs that
+/// directly continue a printed range but lost their own heading.
+fn dynamic_group_headings(
+    blocks: &[Value],
+    umbrella_blocks: &[Value],
+) -> Vec<DynamicGroupHeading> {
+    let mut headings = Vec::<DynamicGroupHeading>::new();
+    for (index, block) in blocks.iter().enumerate() {
+        if is_known_dynamic_umbrella_block(block, umbrella_blocks) {
+            continue;
+        }
+        let Some((start, end)) = detect_dynamic_question_heading_range(&dynamic_block_text(block))
+        else {
+            continue;
+        };
+        if headings
+            .last()
+            .is_some_and(|previous| previous.start == start && previous.end == end)
+        {
+            continue;
+        }
+        headings.push(DynamicGroupHeading {
+            index,
+            start,
+            end,
+            inferred: false,
+        });
+    }
+    if headings.is_empty() {
+        return headings;
+    }
+    for span in dynamic_numbered_group_spans(blocks) {
+        let uncovered = span.end > span.start
+            && !headings
+                .iter()
+                .any(|heading| span.start <= heading.end && span.end >= heading.start);
+        let continues = headings.iter().any(|heading| heading.end + 1 == span.start);
+        let has_own_heading = headings.iter().any(|heading| {
+            (span.instruction_start..=span.last_question_index).contains(&heading.index)
+        });
+        let instructed = blocks[span.instruction_start..span.first_question_index]
+            .iter()
+            .any(|block| has_dynamic_ielts_question_instruction_evidence(&dynamic_block_text(block)));
+        if uncovered && continues && !has_own_heading && instructed {
+            headings.push(DynamicGroupHeading {
+                index: span.instruction_start,
+                start: span.start,
+                end: span.end,
+                inferred: true,
+            });
+        }
+    }
+    headings.sort_by_key(|heading| heading.index);
+    headings
+}
+
 pub(crate) fn make_dynamic_split_candidates(
     job_id: &str,
     job: &ImportJob,
@@ -4375,23 +4399,38 @@ pub(crate) fn make_dynamic_split_candidates(
         .collect::<Vec<_>>();
 
     let mut group_candidates = Vec::new();
-    for (index, block) in question_blocks.iter().enumerate() {
+    let headings = dynamic_group_headings(&question_blocks, &all_umbrella_blocks);
+    let mut merged_heading_issues = Vec::new();
+    for (position, heading) in headings.iter().enumerate() {
+        let DynamicGroupHeading {
+            index,
+            start,
+            end: heading_end,
+            inferred,
+        } = *heading;
+        let block = &question_blocks[index];
         let text = dynamic_block_text(block);
-        if is_known_dynamic_umbrella_block(block, &all_umbrella_blocks) {
-            continue;
+        if !inferred && !is_dynamic_question_heading_text(&text) {
+            merged_heading_issues.push(format!(
+                "QUESTION_HEADING_MERGED_IN_BLOCK: the heading for Questions {start}-{heading_end} shares block {} with preceding text; verify both.",
+                dynamic_block_id(block)
+            ));
+            // Keep the preceding prose visible in the passage as well.
+            if position == 0 {
+                deferred_passage_blocks.push(block.clone());
+            }
         }
-        let Some((start, heading_end)) = detect_dynamic_question_heading_range(&text) else {
-            continue;
-        };
-        let next_heading = question_blocks
-            .iter()
-            .enumerate()
-            .skip(index + 1)
-            .find(|(_, candidate)| {
-                detect_dynamic_question_heading_range(&dynamic_block_text(candidate)).is_some()
-                    && !is_known_dynamic_umbrella_block(candidate, &all_umbrella_blocks)
+        let next_heading = headings
+            .get(position + 1)
+            .map(|next| {
+                let next_text = dynamic_block_text(&question_blocks[next.index]);
+                // A merged heading block also holds this group's tail.
+                if !next.inferred && !is_dynamic_question_heading_text(&next_text) {
+                    next.index + 1
+                } else {
+                    next.index
+                }
             })
-            .map(|(candidate_index, _)| candidate_index)
             .unwrap_or(question_blocks.len());
         let raw_included = &question_blocks[index..next_heading];
         let raw_kind = detect_dynamic_group_kind(
@@ -4534,7 +4573,14 @@ pub(crate) fn make_dynamic_split_candidates(
             .collect::<Vec<_>>()
             .join(" ");
         let block_ids = included.iter().map(dynamic_block_id).collect::<Vec<_>>();
-        let classification = classify_dynamic_group(&combined, &block_ids);
+        let mut classification = classify_dynamic_group(&combined, &block_ids);
+        if inferred {
+            classification.warnings.push(
+                "Question range was inferred from consecutive question numbers because no explicit range heading was found."
+                    .to_string(),
+            );
+            classification.confidence = classification.confidence.min(0.58);
+        }
         let first_numbered_block = included
             .iter()
             .position(|candidate| {
@@ -4682,7 +4728,7 @@ pub(crate) fn make_dynamic_split_candidates(
     extend_dynamic_choice_option_blocks(&mut group_candidates, &blocks);
     extend_dynamic_matching_option_blocks(&mut group_candidates, &blocks);
     sync_dynamic_group_evidence_with_block_ids(&mut group_candidates, &blocks);
-    normalize_dynamic_group_ranges(&mut group_candidates, &blocks);
+    let range_issues = normalize_dynamic_group_ranges(&mut group_candidates, &blocks);
 
     if !deferred_passage_blocks.is_empty() {
         let mut seen_passage_ids = passage_blocks
@@ -4728,7 +4774,8 @@ pub(crate) fn make_dynamic_split_candidates(
             .map(dynamic_block_id)
             .collect::<Vec<_>>()
     };
-    let mut issues = Vec::new();
+    let mut issues = merged_heading_issues;
+    issues.extend(range_issues);
     if group_candidates.is_empty() && explicitly_zero_question_groups {
         issues.push(
             "Source is explicitly marked as passage-only; no question groups were created."
@@ -5402,7 +5449,7 @@ fn strip_dynamic_leading_question_marker(text: &str, number: u32) -> String {
     }
     normalized[marker_end..]
         .trim_start_matches(|ch: char| {
-            ch.is_whitespace() || matches!(ch, ')' | ']' | '.' | ':' | ';' | ',' | '、')
+            ch.is_whitespace() || matches!(ch, ')' | ']' | '.' | ':' | ';' | ',' | '、' | '．' | '）' | '：')
         })
         .trim()
         .to_string()
@@ -9128,6 +9175,66 @@ mod tests {
                 }
             }
         })
+    }
+
+    fn instr_split(texts: &[&str]) -> Value {
+        let blocks = texts
+            .iter()
+            .enumerate()
+            .map(|(index, text)| json!({"blockId": format!("b{index}"), "text": text}))
+            .collect::<Vec<_>>();
+        make_dynamic_split_candidates("j", &test_job(), Some(&json!({"pages": [{"blocks": blocks}]})))
+    }
+
+    fn instr_ranges(split: &Value) -> Vec<(u64, u64)> {
+        split["questionGroupCandidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| (g["questionRange"][0].as_u64().unwrap(), g["questionRange"][1].as_u64().unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn repeated_heading_continuation_keeps_its_blocks() {
+        let split = instr_split(&[
+            "Questions 27-32", "Complete the sentences below.", "27 The first ______", "28 The next ______",
+            "Questions 27-32", "29 Another ______", "30 More ______", "31 Again ______", "32 Last ______",
+        ]);
+        assert_eq!(instr_ranges(&split), vec![(27, 32)]);
+        let ids = split["questionGroupCandidates"][0]["blockIds"].to_string();
+        assert!(ids.contains("b8"), "{ids}");
+    }
+
+    #[test]
+    fn restarted_numbering_is_surfaced() {
+        let split = instr_split(&[
+            "Questions 1-6", "Complete the sentences below.", "1 A ______",
+            "Questions 7-13", "Complete the notes below.", "7 B ______",
+            "Questions 1-6", "Choose the correct letter, A, B or C.", "1 Why?",
+        ]);
+        assert!(split.to_string().contains("QUESTION_GROUP_NUMBERS_REPEATED"), "{split}");
+    }
+
+    #[test]
+    fn merged_and_missing_headings_still_open_groups() {
+        let merged = instr_split(&[
+            "Questions 1-5", "Complete the sentences below.", "1 A ______",
+            "5 The last one. Questions 6-9 Complete the notes below.", "6 ______", "7 ______",
+        ]);
+        assert_eq!(instr_ranges(&merged), vec![(1, 5), (6, 9)]);
+        let missing = instr_split(&[
+            "Questions 1-3", "Do the following statements agree? TRUE FALSE NOT GIVEN", "1 A", "2 B", "3 C",
+            "Complete the notes below.", "4 Why ______", "5 How ______",
+        ]);
+        assert_eq!(instr_ranges(&missing), vec![(1, 3), (4, 5)]);
+    }
+
+    #[test]
+    fn full_width_and_q_prefixed_question_markers() {
+        assert_eq!(dynamic_leading_question_number("１． The first"), Some(1));
+        assert_eq!(dynamic_leading_question_number("Q1 The first"), Some(1));
+        assert_eq!(strip_dynamic_leading_question_marker("１． The first", 1), "The first");
     }
 
     #[test]
