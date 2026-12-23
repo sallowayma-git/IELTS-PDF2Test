@@ -1538,6 +1538,28 @@ async fn retry_processing(
     Ok(serde_json::json!({ "queued": queued }))
 }
 
+/// 把题稿换回上一次「重新识别」之前的版本（当前版本随即成为快照，可再换回）。
+#[tauri::command]
+async fn restore_previous_recognition(
+    item_id: String,
+    base_version: i64,
+    app: AppHandle,
+) -> CommandResult<Value> {
+    util::validate_path_segment("item_id", &item_id)?;
+    let root = app_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = library::repository::open_library_connection(&root)?;
+        if processing::queue::cloud_review_in_progress(&conn, &item_id)? {
+            return Err(format!("CLOUD_REVIEW_IN_PROGRESS:{item_id}"));
+        }
+        let version = cloud_direct::restore_previous_canonical(&root, &item_id, base_version)?;
+        processing::scheduler::notify_item_content_changed(&conn, &app, &item_id)?;
+        Ok(serde_json::json!({ "editVersion": version }))
+    })
+    .await
+    .map_err(|error| format!("restore_previous_join:{error}"))?
+}
+
 /// 只重跑答案页识别这一步（不重新入队整条流水线、不重跑云端修复）。
 #[tauri::command]
 async fn retry_answer_page_recognition(item_id: String, app: AppHandle) -> CommandResult<Value> {
@@ -2371,6 +2393,7 @@ pub fn run() {
             open_source_file,
             cancel_processing,
             retry_processing,
+            restore_previous_recognition,
             retry_answer_page_recognition,
             list_jobs,
             get_job,

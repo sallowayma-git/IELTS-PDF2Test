@@ -9,6 +9,9 @@ export interface ProcessingState {
   actionableCount: number;
   lastErrorCode?: string;
   eventSeq: number;
+  progress?: { cloudDirectFallback?: string; cloudDirectFallbackMultiPassage?: boolean } | null;
+  /** 后端留有「重新识别」之前的题稿快照。 */
+  hasPreviousRecognition?: boolean;
 }
 
 /**
@@ -118,6 +121,10 @@ export async function retryProcessing(itemId: string): Promise<boolean> {
 /** 只重跑答案页识别（不重新入队整条流水线）。服务暂时不可用时后端会自动再试一次。 */
 export function retryAnswerPageRecognition(itemId: string) {
   return command<{ state?: string; stateReason?: string; answerCount?: number; appliedCount?: number }>("retry_answer_page_recognition", { itemId });
+}
+/** 把题稿换回上一次重新识别之前的版本；当前版本随即成为快照，可以再换回。 */
+export function restorePreviousRecognition(itemId: string, baseVersion: number) {
+  return command<{ editVersion: number }>("restore_previous_recognition", { itemId, baseVersion });
 }
 export function cancelProcessing(itemId: string) { return command<void>("cancel_processing", { itemId }); }
 

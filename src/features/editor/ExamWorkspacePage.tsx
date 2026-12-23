@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Undo2, Redo2, MoreHorizontal, FileSearch, X } from "lucide-react";
 import { command, getJob } from "../../api/tauriCommands";
-import { describeRetryOutcome, retryAnswerPageRecognition, retryProcessing, cancelProcessing, subscribeProcessing } from "../../api/processingClient";
+import { describeRetryOutcome, retryAnswerPageRecognition, retryProcessing, cancelProcessing, restorePreviousRecognition, subscribeProcessing } from "../../api/processingClient";
 import { getWorkspaceItem } from "../../api/workspaceClient";
 import { SOURCE_PURGED_EXPLANATION, saveToLibrary, sourceActionsAvailable } from "./finalVersion";
 import { go, libraryPath, libraryPickPath, type LibraryIntent } from "../../app/router";
@@ -140,8 +140,18 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
     setPreviewToken(previewTokenRef.current);
   }, [editor.draft]);
 
+  // 切题后迟到的上一题响应不得落到这一题上。
+  const currentItemRef = useRef(itemId);
+  currentItemRef.current = itemId;
+  const refreshDetail = (onError?: () => void) => {
+    const requested = itemId;
+    getJob(requested)
+      .then((value) => { if (currentItemRef.current === requested) setDetail(value); })
+      .catch(() => { if (currentItemRef.current === requested) onError?.(); });
+  };
+
   useEffect(() => {
-    getJob(itemId).then(setDetail).catch(() => setDetail(undefined));
+    refreshDetail(() => setDetail(undefined));
   }, [itemId]);
 
   // 题库保存：发布后原文件已删除的题目，需要原文件的操作要禁用并说明原因。
@@ -186,7 +196,7 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
       if (update.itemId !== itemId) return;
       // 每次阶段推进/终态落地都记一票，作为识别建议面板的重拉信号（见下）。
       setProcessingTick((value) => value + 1);
-      getJob(itemId).then(setDetail).catch(() => {});
+      refreshDetail();
       // 是否重拉由编辑器判定，这里**不**用 `pendingCount` 提前短路。
       //
       // 以前这里写的是 `if (!editor.pendingCount) editor.reload()`：有未保存修改时
@@ -201,6 +211,13 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
   }, [itemId, editor.noteRemoteVersion]);
 
   const localIssues = useMemo(() => deriveActionableIssues(editor.draft), [editor.draft]);
+  // 识别过程本身的提醒（漏页、跳过的文章、缺题号……）指不到题面某一处，单独列出。
+  const cloudDirectNotes = useMemo(
+    () => [...new Set((editor.draft?.quality?.issues ?? [])
+      .filter((issue) => issue.code.startsWith("CLOUD_DIRECT_") && issue.targetType === "document")
+      .map((issue) => issue.message))],
+    [editor.draft]
+  );
   // 学生预览：当前草稿过 Rust 编译器（P2 单一编译入口）。编译失败就**不**渲染预览，
   // 而是给出可定位的问题，避免用户对着过期画面继续编辑。
   const [preview, setPreview] = useState<PreviewCompileResult | undefined>();
@@ -347,7 +364,7 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
    *   - `fill-answer`  → 把答案控件滚进视野并选中（用户接着在题面上填）；
    *   - `view-source`  → 打开原文件抽屉，并把题面上的对应题组滚进视野；
    *
-   * 不再有「重新识别」：重跑不会替换已经生成的题稿，挂在条目上只会让人以为能修好它。
+   * 条目上不挂「重新识别」：它是整份替换题稿，修不了单处问题（整题入口在「更多操作」里，带确认）。
    * 查看与定位不改变提示；用户可另行确认并保存当前提示的查看状态。
    */
   function runTaskAction(_task: UserTaskV1, action: UserTaskActionV1) {
@@ -685,6 +702,8 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
                 title={sourceActionsEnabled ? undefined : SOURCE_PURGED_EXPLANATION}
                 onClick={() => withBusy("local", async () => {
                   await editor.flush();
+                  // 重新识别成功会整份替换题稿（含人工修改），先问清楚。
+                  if (editor.draft && !window.confirm("重新识别会用新的识别结果整份替换当前题稿，包括你手动改过的内容。\n替换前的版本会保留，可在「更多操作」里恢复。\n确定重新识别？")) return;
                   // 唯一的「重新识别」入口。后端按此刻的云端设置重跑，并如实回报有没有入队。
                   const queued = await retryProcessing(itemId);
                   setNotice(describeRetryOutcome(queued));
@@ -692,6 +711,21 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
               >重新识别</button>
               {!sourceActionsEnabled ? (
                 <small className="workspace-menu-note" data-testid="workspace-source-purged-note">{SOURCE_PURGED_EXPLANATION}</small>
+              ) : null}
+              {processingState?.hasPreviousRecognition ? (
+                <button
+                  role="menuitem"
+                  data-testid="workspace-restore-previous"
+                  disabled={cloudReviewing || Boolean(busyAction)}
+                  onClick={() => withBusy("local", async () => {
+                    setMenuOpen(false);
+                    if (!window.confirm("把题稿换回上一次重新识别之前的版本？当前版本会保留，可以再换回来。")) return;
+                    await editor.flush();
+                    await restorePreviousRecognition(itemId, editor.version);
+                    editor.reload();
+                    setNotice("已换回重新识别之前的版本。");
+                  })}
+                >恢复重新识别前的版本</button>
               ) : null}
               <button
                 role="menuitem"
@@ -818,6 +852,17 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
           <button className="ghost small" onClick={editor.dismissSaveNotice} aria-label="知道了">×</button>
         </p>
       ) : null}
+      {processingState?.progress?.cloudDirectFallback ? (
+        <p className="workspace-notice warning" role="alert" data-testid="workspace-cloud-fallback-notice">
+          云端识别失败（{processingState.progress.cloudDirectFallback}），当前题稿由本地规则生成，准确度较低，请对照原文件逐项核对。
+          {processingState.progress.cloudDirectFallbackMultiPassage ? "原文件看起来含有多篇文章，本地规则可能把它们合并成了一篇，请检查题号和正文。" : ""}
+        </p>
+      ) : null}
+      {cloudDirectNotes.length ? (
+        <div className="workspace-notice warning" role="status" data-testid="workspace-cloud-direct-notes">
+          {cloudDirectNotes.map((message) => <p key={message}>{message}</p>)}
+        </div>
+      ) : null}
       {answerPageStatus ? (
         <div
           className="workspace-notice warning"
@@ -842,7 +887,7 @@ export function ExamWorkspacePage({ itemId, intent }: { itemId: string; intent?:
                 const result = await retryAnswerPageRecognition(itemId);
                 setNotice(describeAnswerPageRetry(result));
                 editor.reload();
-                getJob(itemId).then(setDetail).catch(() => {});
+                refreshDetail();
               })}
             >
               重试答案页识别

@@ -87,7 +87,18 @@ fn catastrophic_reasons(
     let authoring = candidate.get("authoring").unwrap_or(&Value::Null);
     let local_numbers = local_question_numbers(local);
     let (cloud_numbers, _) = candidate_question_numbers(authoring);
-    if !local_numbers.is_empty() {
+    // 本地题号是识别出来的，不是事实（年份、段落号都可能被认成题号）。原文已逐句对上
+    // 同一份卷子、云端又是完整连续的一整篇题号时，题号对不上只能说明本地认错了。
+    let same_paper_full_set = alignment.is_some_and(|report| {
+        report.passage_sentence_total >= 5
+            && report.passage_sentence_matched * 5 >= report.passage_sentence_total * 4
+    }) && cloud_numbers.len() >= 13
+        && cloud_numbers
+            .iter()
+            .next_back()
+            .zip(cloud_numbers.iter().next())
+            .is_some_and(|(last, first)| (last - first) as usize + 1 == cloud_numbers.len());
+    if !local_numbers.is_empty() && !same_paper_full_set {
         let overlap = local_numbers.intersection(&cloud_numbers).count();
         if overlap * 2 < local_numbers.len() {
             reasons.push(format!(
@@ -97,7 +108,9 @@ fn catastrophic_reasons(
         }
     }
     match alignment {
-        None if local_numbers.is_empty() => {
+        // 本地一道题都没认出来时，保留本地稿等于交给用户一份空稿：只要云端确实给出了
+        // 题目就采用，并在复核清单里写明无法交叉核对（见 `plan_unverified_adoption`）。
+        None if local_numbers.is_empty() && cloud_numbers.is_empty() => {
             reasons.push("原卷没有文本层，且没有本地题号可交叉核对，云端候选无法校验".to_string())
         }
         Some(report)
@@ -177,6 +190,12 @@ fn plan_unverified_adoption(
     if let (Some(local_authoring), Some(cloud)) = (local_authoring, candidate.get("authoring")) {
         plan.needs_cloud_review
             .extend(unverified_review_entries(local_authoring, cloud));
+    }
+    if local_question_numbers(local).is_empty() {
+        plan.needs_cloud_review.push(serde_json::json!({
+            "reason": "unverified_without_local_draft",
+            "note": "本地没有认出任何题目，云端内容无法交叉核对，请对照原文件逐题检查"
+        }));
     }
     plan.review_records.push(serde_json::json!({
         "kind": "source_text_layer_unavailable",
@@ -2826,6 +2845,20 @@ mod tests {
     }
 
     #[test]
+    fn invented_local_numbers_do_not_veto_a_complete_set_from_the_same_paper() {
+        let slots: serde_json::Map<String, Value> = (1..=13)
+            .map(|n| (format!("q{n}"), json!({"slotId": format!("q{n}"), "questionNumber": n})))
+            .collect();
+        let candidate = cp_candidate(json!([tfng_group("g1", "q1")]), Value::Object(slots));
+        let invented: Vec<u32> = (1..=13).chain(1980..1999).collect();
+        let mut report = cp_report(true, &[("g1", true)], vec![]);
+        report.passage_sentence_total = 20;
+        report.passage_sentence_matched = 19;
+        let plan = plan_cloud_primary_adoption(&candidate, &cp_local(&invented), &report, None);
+        assert!(plan.document_reasons.is_empty(), "{:?}", plan.document_reasons);
+    }
+
+    #[test]
     fn a_passage_that_barely_matches_the_source_is_a_catastrophic_failure() {
         let candidate = cp_candidate(
             json!([tfng_group("g1", "q1")]),
@@ -2945,8 +2978,17 @@ mod tests {
             .review_records
             .iter()
             .any(|r| r["kind"] == "source_text_layer_unavailable"));
-        let blind = plan_adoption(
+        // 本地一题都没认出：采用云端并要求人工复核，而不是留一份空稿。
+        let weak = plan_adoption(
             &candidate,
+            &cp_local(&[]),
+            &AlignmentOutcome::NoTextLayer,
+            None,
+        );
+        assert!(weak.document_reasons.is_empty(), "{:?}", weak.document_reasons);
+        assert_eq!(entries_with(&weak, "unverified_without_local_draft").len(), 1);
+        let blind = plan_adoption(
+            &cp_candidate(json!([tfng_group("g1", "q1")]), json!({})),
             &cp_local(&[]),
             &AlignmentOutcome::NoTextLayer,
             None,
