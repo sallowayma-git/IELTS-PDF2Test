@@ -5,7 +5,10 @@ use crate::schema::ielts_authoring_v2::{
 use serde_json::Value;
 
 use super::instruction_zone::normalize_instruction_text;
-use super::question_number::{expand_expression, instruction_cue_text};
+use super::question_number::{
+    expand_expression, fold_width, instruction_cue_text, leading_question_range,
+    starts_with_question_heading,
+};
 use crate::schema::ielts_authoring_v2::QuestionNumberExpressionV2;
 
 #[derive(Debug, Clone)]
@@ -23,13 +26,34 @@ pub(crate) fn infer_instruction_signature(
     let normalized_text = normalize_instruction_text(text);
     // Cue matching reads a derived view in which compact instruction phrases
     // (`Completetheformbelow`) are re-spaced; `normalized_text` keeps the source.
-    let lower = instruction_cue_text(&normalized_text);
     let expected_question_numbers = expand_expression(expression);
-    let task_type = infer_task_type(&lower, kind_hint);
+    // Only the text before the first numbered item instructs; stems and options
+    // must not decide the task type. Declarations (word limit, alphabet) fall
+    // back to the whole text so a misjudged boundary cannot lose them.
+    let folded = normalized_text.chars().map(fold_width).collect::<String>();
+    let lower = instruction_cue_text(instruction_region(
+        &folded,
+        expected_question_numbers.first().copied(),
+    ));
+    let whole = instruction_cue_text(&folded);
+    let cue_type = infer_task_type_from_cues(&lower)
+        .or_else(|| legend_task_type(&folded));
+    let chinese_type = cue_type.is_none().then(|| chinese_task_hint(&folded)).flatten();
+    let asks_for_answers = lower.contains("answer the questions")
+        || lower.contains("answer the following questions");
+    let task_type = cue_type
+        .clone()
+        .or(chinese_type.clone())
+        .or_else(|| task_type_from_kind_hint(kind_hint))
+        .unwrap_or(TaskTypeV2::ShortAnswer);
+    let unrecognised = cue_type.is_none()
+        && chinese_type.is_none()
+        && task_type == TaskTypeV2::ShortAnswer
+        && !asks_for_answers;
     let selection_cardinality = selection_cardinality(&lower);
-    let option_alphabet = infer_option_alphabet(&lower);
-    let word_limit = parse_word_limit(&lower);
-    let allow_option_reuse = parse_reuse_policy(&lower, &task_type);
+    let option_alphabet = infer_option_alphabet(&lower).or_else(|| infer_option_alphabet(&whole));
+    let word_limit = parse_word_limit(&lower).or_else(|| parse_word_limit(&whole));
+    let allow_option_reuse = parse_reuse_policy(&whole, &task_type);
     let answer_assignment = Some(
         crate::schema::task_presentation::rule_for(&task_type, false)
             .assignment
@@ -55,7 +79,7 @@ pub(crate) fn infer_instruction_signature(
     // Only a hint that names a concrete structure counts as evidence.
     let structure_hint = kind_hint.filter(|hint| !hint.eq_ignore_ascii_case("short_answer"));
     if let (Some(instruction_type), Some(structure_type)) = (
-        infer_task_type_from_cues(&lower),
+        cue_type.clone(),
         task_type_from_kind_hint(structure_hint),
     ) {
         if !task_types_structurally_compatible(&instruction_type, &structure_type) {
@@ -66,7 +90,17 @@ pub(crate) fn infer_instruction_signature(
             ));
         }
     }
-    let confidence = signature_confidence(&lower, &task_type, &warnings);
+    if unrecognised {
+        warnings.push("instruction_signature_unrecognised_task_type".to_string());
+    }
+    if chinese_type.is_some() {
+        warnings.push("instruction_signature_chinese_hint_only".to_string());
+    }
+    let mut confidence = signature_confidence(&lower, &task_type, &warnings);
+    // Below the quality gate's 0.7 so a guess is visible (non-blocking).
+    if unrecognised || chinese_type.is_some() {
+        confidence = confidence.min(0.5);
+    }
     let evidence_anchors = evidence_anchors
         .into_iter()
         .filter_map(|anchor| serde_json::from_value::<SourceAnchorV2>(anchor).ok())
@@ -149,37 +183,227 @@ pub(crate) fn is_completion_task(task_type: &TaskTypeV2) -> bool {
     )
 }
 
-fn infer_task_type(lower: &str, kind_hint: Option<&str>) -> TaskTypeV2 {
-    infer_task_type_from_cues(lower)
-        .or_else(|| task_type_from_kind_hint(kind_hint))
-        .unwrap_or(TaskTypeV2::ShortAnswer)
-}
-
 /// Shared instruction classifier for legacy V1 recognition and canonical V2.
 /// Callers that need a V1 artifact name must adapt this typed result without
 /// reclassifying the instruction independently.
 pub(crate) fn classify_instruction_task_type(text: &str) -> Option<TaskTypeV2> {
-    let normalized = normalize_instruction_text(text);
-    let cue_text = instruction_cue_text(&normalized);
-    infer_task_type_from_cues(&cue_text).or_else(|| {
-        has_numbered_inline_blank_sequence(text).then_some(TaskTypeV2::SentenceCompletion)
+    let folded = normalize_instruction_text(&text.chars().map(fold_width).collect::<String>());
+    let start = leading_question_range(&folded).map(|(start, _)| start);
+    let cue_text = instruction_cue_text(instruction_region(&folded, start));
+    infer_task_type_from_cues(&cue_text)
+        .or_else(|| legend_task_type(&folded))
+        .or_else(|| chinese_task_hint(&folded))
+        .or_else(|| {
+            has_numbered_inline_blank_sequence(text).then_some(TaskTypeV2::SentenceCompletion)
+        })
+}
+
+/// The part of a task's text that instructs: from its `Questions a-b` heading up
+/// to the first numbered question item.
+fn instruction_region(text: &str, first_number: Option<u32>) -> &str {
+    let mut text = text;
+    // A heading merged after other prose in one block: skip that prose.
+    if !starts_with_question_heading(text) {
+        if let Some(position) = embedded_heading_position(text) {
+            text = &text[position..];
+        }
+    }
+    let mut previous = String::new();
+    let mut offset = 0usize;
+    let mut tokens = text.split(' ').peekable();
+    while let Some(token) = tokens.next() {
+        let at = offset;
+        offset += token.len() + 1;
+        let marker = token.strip_prefix(['Q', 'q']).unwrap_or(token);
+        let digits = marker.trim_end_matches(['.', ')']);
+        let next = tokens.peek().copied().unwrap_or_default();
+        if let Ok(number) = digits.parse::<u32>() {
+            let next_word = next
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_ascii_lowercase();
+            let referential = matches!(
+                previous.as_str(),
+                "passage" | "boxes" | "box" | "questions" | "question" | "paragraph" | "section"
+                    | "part" | "test" | "page" | "pages" | "to" | "and" | "than" | "choose"
+                    | "write" | "about"
+            ) || matches!(
+                next_word.as_str(),
+                "word" | "words" | "number" | "numbers" | "letter" | "letters" | "answers"
+            );
+            let item_shaped = (digits.len() < marker.len() && !next.is_empty())
+                || next.starts_with("__")
+                || next.starts_with("..")
+                || next.starts_with('…')
+                || next.starts_with(|ch: char| ch.is_ascii_uppercase());
+            let expected = first_number.map_or(number >= 1 && number <= 40, |first| number == first);
+            if expected && item_shaped && !referential {
+                return &text[..at.min(text.len())];
+            }
+        }
+        previous = token
+            .trim_matches(|ch: char| !ch.is_alphanumeric())
+            .to_ascii_lowercase();
+    }
+    text
+}
+
+/// Position of a `Questions a-b <instruction>` heading that follows a finished
+/// sentence inside the same block. `answer questions 1-5 on page 3` and
+/// `... Questions 1-13, which are based on ...` do not qualify.
+pub(crate) fn embedded_heading_position(text: &str) -> Option<usize> {
+    let lower = text.to_ascii_lowercase();
+    lower.match_indices("questions").find_map(|(position, _)| {
+        let before = text[..position].trim_end();
+        if !before.ends_with(['.', '?', '!']) {
+            return None;
+        }
+        let (start, end) = leading_question_range(&text[position..])?;
+        if end <= start {
+            return None;
+        }
+        let tail = lower[position + "questions".len()..].trim_start_matches(|ch: char| {
+            !ch.is_alphabetic() || ch.is_ascii_digit()
+        });
+        let tail = tail.strip_prefix("to ").unwrap_or(tail).trim_start_matches(|ch: char| {
+            !ch.is_alphabetic()
+        });
+        [
+            "do the following", "complete", "choose", "look at", "match", "label", "write",
+            "answer", "which paragraph", "which section", "reading passage", "the reading passage",
+            "classify",
+        ]
+        .iter()
+        .any(|cue| tail.starts_with(cue))
+        .then_some(position)
     })
 }
 
+/// An upper-case answer legend (or heading bank) is unambiguous wherever a
+/// two-column extraction happens to put it.
+fn legend_task_type(text: &str) -> Option<TaskTypeV2> {
+    let squashed = text.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>();
+    let words = text
+        .split(|ch: char| !ch.is_alphanumeric())
+        .collect::<std::collections::HashSet<_>>();
+    let not_given = squashed.contains("NOTGIVEN");
+    if squashed.contains("TRUEFALSENOTGIVEN")
+        || (not_given && words.contains("TRUE") && words.contains("FALSE"))
+    {
+        Some(TaskTypeV2::TrueFalseNotGiven)
+    } else if squashed.contains("YESNONOTGIVEN")
+        || (not_given && words.contains("YES") && words.contains("NO"))
+    {
+        Some(TaskTypeV2::YesNoNotGiven)
+    } else if text.contains("List of Headings") {
+        Some(TaskTypeV2::MatchingHeadings)
+    } else {
+        None
+    }
+}
+
+/// Weak evidence from Chinese prep-material labels, used only when the English
+/// instruction is absent or unrecognised.
+fn chinese_task_hint(text: &str) -> Option<TaskTypeV2> {
+    [
+        (&["判断题"][..], TaskTypeV2::TrueFalseNotGiven),
+        (&["多选题", "多项选择"], TaskTypeV2::MultipleChoice),
+        (&["标题匹配", "小标题"], TaskTypeV2::MatchingHeadings),
+        (&["段落匹配", "信息匹配"], TaskTypeV2::MatchingInformation),
+        (&["人名匹配"], TaskTypeV2::MatchingFeatures),
+        (&["流程图"], TaskTypeV2::FlowchartCompletion),
+        (&["地图题"], TaskTypeV2::PlanMapLabelCompletion),
+        (&["表格题", "表格填空"], TaskTypeV2::TableCompletion),
+        (&["简答题"], TaskTypeV2::ShortAnswer),
+        (&["填空题"], TaskTypeV2::SentenceCompletion),
+        (&["单选题", "选择题"], TaskTypeV2::SingleChoice),
+    ]
+    .into_iter()
+    .find(|(labels, _)| labels.iter().any(|label| text.contains(label)))
+    .map(|(_, task_type)| task_type)
+}
+
+fn words_of(text: &str) -> Vec<&str> {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '\''))
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// `Complete the X` / `Fill in the X` / `Label the X`: the earliest sentence that
+/// names what is to be completed wins over words that merely occur elsewhere.
+fn completion_object(lower: &str) -> Option<TaskTypeV2> {
+    for sentence in lower.split(['.', '?', '!', ';']) {
+        let words = words_of(sentence);
+        let Some(verb) = words.iter().enumerate().position(|(index, word)| {
+            matches!(*word, "complete" | "label")
+                || (*word == "fill" && words.get(index + 1) == Some(&"in"))
+        }) else {
+            continue;
+        };
+        let label = words[verb] == "label";
+        let tail = &words[verb + 1..words.len().min(verb + 10)];
+        let specific = tail.iter().enumerate().find_map(|(index, word)| {
+            Some(match *word {
+                "table" => TaskTypeV2::TableCompletion,
+                "form" => TaskTypeV2::FormCompletion,
+                "flowchart" => TaskTypeV2::FlowchartCompletion,
+                "flow" if tail.get(index + 1) == Some(&"chart") => TaskTypeV2::FlowchartCompletion,
+                "summary" => TaskTypeV2::SummaryCompletion,
+                "note" | "notes" => TaskTypeV2::NoteCompletion,
+                "sentence" | "sentences" => TaskTypeV2::SentenceCompletion,
+                "diagram" => TaskTypeV2::DiagramLabelCompletion,
+                "map" | "plan" => TaskTypeV2::PlanMapLabelCompletion,
+                _ => return None,
+            })
+        });
+        let generic = || {
+            tail.iter().find_map(|word| {
+                Some(match *word {
+                    "information" | "timeline" => TaskTypeV2::NoteCompletion,
+                    "text" | "description" => TaskTypeV2::SummaryCompletion,
+                    "gaps" | "blanks" => TaskTypeV2::SentenceCompletion,
+                    _ => return None,
+                })
+            })
+        };
+        let found = specific.or_else(|| (!label).then(generic).flatten());
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
 fn infer_task_type_from_cues(lower: &str) -> Option<TaskTypeV2> {
-    if lower.contains("true") && lower.contains("false") && lower.contains("not given") {
+    let words = words_of(lower);
+    let has = |word: &str| words.iter().any(|candidate| *candidate == word);
+    let squashed = lower
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .collect::<String>();
+    let not_given = lower.contains("not given") || has("notgiven");
+    if squashed.contains("truefalsenotgiven") || (has("true") && has("false") && not_given) {
         return Some(TaskTypeV2::TrueFalseNotGiven);
     }
-    if lower.contains("yes") && lower.contains("no") && lower.contains("not given") {
+    if squashed.contains("yesnonotgiven") || (has("yes") && has("no") && not_given) {
         return Some(TaskTypeV2::YesNoNotGiven);
     }
     if lower.contains("list of headings") || lower.contains("correct heading for each paragraph") {
         return Some(TaskTypeV2::MatchingHeadings);
     }
+    let matches_word = has("match") || has("matching") || has("matches") || squashed.starts_with("match");
+    if lower.contains("sentence endings")
+        || lower.contains("endings") && matches_word
+        || lower.contains("complete each sentence") && lower.contains("ending")
+        || lower.contains("complete the sentences") && lower.contains("ending")
+    {
+        return Some(TaskTypeV2::MatchingSentenceEndings);
+    }
+    if let Some(task_type) = completion_object(lower) {
+        return Some(task_type);
+    }
     if lower.contains("which paragraph")
         || lower.contains("which section")
-        || ((lower.contains("match") || lower.contains("matching"))
-            && (lower.contains("paragraph") || lower.contains("section")))
+        || (matches_word && (lower.contains("paragraph") || lower.contains("section")))
     {
         return Some(TaskTypeV2::MatchingInformation);
     }
@@ -192,44 +416,22 @@ fn infer_task_type_from_cues(lower: &str) -> Option<TaskTypeV2> {
     {
         return Some(TaskTypeV2::MatchingFeatures);
     }
-    if lower.contains("sentence endings")
-        || lower.contains("endings") && lower.contains("match")
-        || lower.contains("complete each sentence") && lower.contains("ending")
-        || lower.contains("complete the sentences") && lower.contains("ending")
-    {
-        return Some(TaskTypeV2::MatchingSentenceEndings);
-    }
-    if lower.contains("classify")
-        || lower.contains("classification")
-        || lower.contains("according to which")
-    {
+    if has("classify") || has("classification") || lower.contains("according to which") {
         return Some(TaskTypeV2::Classification);
-    }
-    if lower.contains("complete the table") || has_fill_verb_with_word(lower, "table") {
-        return Some(TaskTypeV2::TableCompletion);
-    }
-    if lower.contains("complete the form") || has_fill_verb_with_word(lower, "form") {
-        return Some(TaskTypeV2::FormCompletion);
     }
     if lower.contains("complete the flow") || lower.contains("flow-chart") {
         return Some(TaskTypeV2::FlowchartCompletion);
     }
-    if lower.contains("summary") && lower.contains("complete") {
+    if has("summary") && lower.contains("complete") {
         return Some(TaskTypeV2::SummaryCompletion);
     }
-    if (lower.contains("note") || lower.contains("notes")) && lower.contains("complete") {
+    if (has("note") || has("notes")) && lower.contains("complete") {
         return Some(TaskTypeV2::NoteCompletion);
     }
-    if lower.contains("complete the sentences") || lower.contains("complete each sentence") {
-        return Some(TaskTypeV2::SentenceCompletion);
-    }
-    if lower.contains("diagram") && (lower.contains("label") || lower.contains("complete")) {
+    if has("diagram") && (lower.contains("label") || lower.contains("complete")) {
         return Some(TaskTypeV2::DiagramLabelCompletion);
     }
-    let has_map_or_plan_word = lower
-        .split(|ch: char| !ch.is_ascii_alphabetic())
-        .any(|word| matches!(word, "map" | "plan"));
-    if has_map_or_plan_word && (lower.contains("label") || lower.contains("complete")) {
+    if (has("map") || has("plan")) && (has("label") || has("complete")) {
         return Some(TaskTypeV2::PlanMapLabelCompletion);
     }
     let has_letter_alphabet =
@@ -237,9 +439,12 @@ fn infer_task_type_from_cues(lower: &str) -> Option<TaskTypeV2> {
     let declared_answer_count = selection_cardinality(lower)
         .and_then(|cardinality| cardinality.exact)
         .unwrap_or_default();
-    if lower.contains("choose")
+    let asks_which = lower.contains("of the following")
+        && ["which two", "which three"].iter().any(|cue| lower.contains(cue));
+    if (asks_which || has("choose"))
         && (declared_answer_count == 2 || declared_answer_count == 3)
-        && (lower.contains("letter")
+        && (asks_which
+            || lower.contains("letter")
             || lower.contains("option")
             || lower.contains("answer")
             || has_letter_alphabet)
@@ -248,38 +453,38 @@ fn infer_task_type_from_cues(lower: &str) -> Option<TaskTypeV2> {
     }
     // In this corpus, Choose FOUR/FIVE over a numbered bank task supplies one
     // answer to each row. Keep that row identity instead of flattening it to a set.
-    if lower.contains("choose") && declared_answer_count >= 4 && has_letter_alphabet {
+    if has("choose") && declared_answer_count >= 4 && has_letter_alphabet {
         return Some(TaskTypeV2::MatchingFeatures);
     }
-    if lower.contains("match") || lower.contains("matching") {
+    if matches_word {
         return Some(TaskTypeV2::MatchingFeatures);
     }
     let single_choice_letter_bank = infer_option_alphabet(lower)
         .and_then(|alphabet| alphabet.chars().last())
         .is_some_and(|terminal| terminal <= 'D');
+    // `Write the correct letter, A, B or C` without `Choose` is a shared bank.
+    let listed_bank = ["a, b or c", "a, b, or c"].iter().any(|list| lower.contains(list));
     if lower.contains("choose the correct letter")
         || lower.contains("choose the correct answer")
         || lower.contains("select the correct")
         || (lower.contains("write the correct letter")
             && has_letter_alphabet
-            && single_choice_letter_bank)
+            && single_choice_letter_bank
+            && !listed_bank)
     {
         return Some(TaskTypeV2::SingleChoice);
     }
-    if lower.contains("write the correct letter") && has_letter_alphabet {
+    if has_letter_alphabet
+        && (lower.contains("write the correct letter")
+            || lower.contains("write the letter")
+            || lower.contains("from the box"))
+    {
         return Some(TaskTypeV2::MatchingFeatures);
     }
+    if lower.contains("fill in the") && (has("gaps") || has("blanks")) {
+        return Some(TaskTypeV2::SentenceCompletion);
+    }
     None
-}
-
-/// Instruction wording such as "Fill in the table" or "Complete the information
-/// in the table" carries the same task identity as "Complete the table".
-fn has_fill_verb_with_word(lower: &str, noun: &str) -> bool {
-    let has_noun = lower
-        .split(|ch: char| !ch.is_ascii_alphabetic())
-        .any(|word| word == noun);
-    has_noun
-        && (lower.contains("complete") || lower.contains("fill in") || lower.contains("fill-in"))
 }
 
 fn has_numbered_inline_blank_sequence(text: &str) -> bool {
@@ -351,28 +556,31 @@ pub(crate) fn task_type_from_kind_hint(kind_hint: Option<&str>) -> Option<TaskTy
     )
 }
 
-fn selection_cardinality(lower: &str) -> Option<CardinalityV2> {
+pub(crate) fn selection_cardinality(lower: &str) -> Option<CardinalityV2> {
     let count = [
-        ("one", 1),
-        ("two", 2),
-        ("three", 3),
-        ("four", 4),
-        ("five", 5),
-        ("six", 6),
+        ("one", "1", 1),
+        ("two", "2", 2),
+        ("three", "3", 3),
+        ("four", "4", 4),
+        ("five", "5", 5),
+        ("six", "6", 6),
     ]
     .iter()
-    .find_map(|(word, number)| {
-        let marker = format!("choose {word}");
-        if lower.contains(&marker)
-            || lower.contains(&format!("what {word}"))
-            || lower.contains(&format!("which {word}"))
-            || lower.contains(&format!("{word} answers"))
-            || lower.contains(&format!("{word} letters"))
-        {
-            Some(*number)
-        } else {
-            None
-        }
+    .find_map(|(word, digit, number)| {
+        [*word, *digit]
+            .iter()
+            .any(|form| {
+                [
+                    format!("choose {form}"),
+                    format!("what {form} "),
+                    format!("which {form} "),
+                    format!("{form} answers"),
+                    format!("{form} letters"),
+                ]
+                .iter()
+                .any(|marker| lower.contains(marker.as_str()))
+            })
+            .then_some(*number)
     });
     count.map(|exact| CardinalityV2 {
         min: exact,
@@ -444,26 +652,47 @@ fn infer_option_alphabet(lower: &str) -> Option<String> {
     //    题干仍然走 `paragraph_letters`（它同样是 `Some`、非 null ⇒ 仍被判为选择型，
     //    `WORD_LIMIT_UNPARSED` 不会误报），也不会因此新增 `OPTION_ALPHABET_MISMATCH`
     //    约束。两条目标因此不冲突。
-    for (start, end) in [('a', 'f'), ('a', 'h'), ('a', 'j'), ('a', 'k')] {
+    for (start, end) in [('a', 'f'), ('a', 'h'), ('a', 'j'), ('a', 'k'), ('a', 'c')] {
         if let Some(alphabet) = alphabet_for(start, end) {
             return Some(alphabet);
         }
     }
+    if ["a, b or c", "a, b, or c", "a, b and c", "a, b, and c"]
+        .iter()
+        .any(|list| lower.contains(list))
+    {
+        return Some("A-C".to_string());
+    }
     None
 }
 
-fn parse_reuse_policy(lower: &str, task_type: &TaskTypeV2) -> Option<bool> {
-    if lower.contains("more than once")
-        || lower.contains("may be used any number of times")
-        || lower.contains("can be used more than once")
-    {
+/// What the wording itself says about reusing options; negations first.
+pub(crate) fn stated_reuse(lower: &str) -> Option<bool> {
+    let mut allowed = None;
+    for sentence in lower.split(['.', ';', '!', '?']) {
+        if let Some(position) = sentence.find("more than once") {
+            let words = words_of(&sentence[..position]);
+            let negated = words.iter().rev().take(6).any(|word| {
+                matches!(*word, "not" | "no" | "never" | "cannot") || word.ends_with("n't")
+            });
+            if negated {
+                return Some(false);
+            }
+            allowed = Some(true);
+        }
+    }
+    if lower.contains("once only") || lower.contains("only once") {
+        return Some(false);
+    }
+    if lower.contains("any number of times") {
         return Some(true);
     }
-    if lower.contains("once only")
-        || lower.contains("only once")
-        || lower.contains("do not use any letter more than once")
-    {
-        return Some(false);
+    allowed
+}
+
+fn parse_reuse_policy(lower: &str, task_type: &TaskTypeV2) -> Option<bool> {
+    if let Some(stated) = stated_reuse(lower) {
+        return Some(stated);
     }
     if matches!(
         task_type,
@@ -489,25 +718,39 @@ pub(crate) fn option_reuse_for_instruction(
 }
 
 fn parse_word_limit(lower: &str) -> Option<WordLimitV2> {
-    let max_words = if lower.contains("one word") {
-        Some(1)
-    } else if lower.contains("two words") {
-        Some(2)
-    } else if lower.contains("three words") {
-        Some(3)
-    } else if lower.contains("four words") {
-        Some(4)
-    } else {
-        None
+    let words = words_of(lower);
+    let count = |word: &str| match word {
+        "one" | "1" => Some(1),
+        "two" | "2" => Some(2),
+        "three" | "3" => Some(3),
+        "four" | "4" => Some(4),
+        "five" | "5" => Some(5),
+        _ => None,
     };
-    let max_numbers = lower.contains("a number").then_some(1);
+    let mut max_words = None;
+    let mut max_numbers = None;
+    for pair in words.windows(2) {
+        match pair[1] {
+            "word" | "words" => max_words = max_words.or_else(|| count(pair[0])),
+            "number" | "numbers" => {
+                let value = if pair[0] == "a" { Some(1) } else { count(pair[0]) };
+                max_numbers = max_numbers.or(value);
+            }
+            _ => {}
+        }
+    }
+    let and_or = lower.contains("and/or") || lower.contains("and or");
+    // `TWO WORDS AND/OR NUMBERS`
+    if and_or && max_words.is_some() && words.iter().any(|word| word.starts_with("number")) {
+        max_numbers = max_numbers.or(Some(1));
+    }
     if max_words.is_none() && max_numbers.is_none() {
         return None;
     }
     Some(WordLimitV2 {
         max_words,
         max_numbers,
-        words_and_or_number: (lower.contains("and/or") || lower.contains("and or")).then_some(true),
+        words_and_or_number: and_or.then_some(true),
     })
 }
 
@@ -995,5 +1238,141 @@ mod tests {
         assert_eq!(limit.max_words, Some(2));
         assert_eq!(limit.max_numbers, Some(1));
         assert_eq!(limit.words_and_or_number, Some(true));
+    }
+
+    #[test]
+    fn classifies_cambridge_style_phrasings() {
+        use TaskTypeV2::*;
+        let cases: &[(&str, TaskTypeV2)] = &[
+            ("Do the following statements agree with the information given in Reading Passage 1? TRUE FALSE NOT GIVEN", TrueFalseNotGiven),
+            ("In boxes 1-6 on your answer sheet, write TRUE if the statement agrees with the information FALSE if the statement contradicts the information NOT GIVEN if there is no information on this", TrueFalseNotGiven),
+            ("Write TRUE FALSE NOTGIVEN", TrueFalseNotGiven),
+            ("TRUEFALSENOTGIVEN", TrueFalseNotGiven),
+            ("Ｄｏ ｔｈｅ ｆｏｌｌｏｗｉｎｇ ｓｔａｔｅｍｅｎｔｓ ａｇｒｅｅ？ ＴＲＵＥ ＦＡＬＳＥ ＮＯＴ ＧＩＶＥＮ", TrueFalseNotGiven),
+            ("Do the following statements agree with the claims of the writer in Reading Passage 3? YES NO NOT GIVEN", YesNoNotGiven),
+            ("Do the following statements agree with the views of the writer? Write YES NO or NOT GIVEN", YesNoNotGiven),
+            ("YESNONOTGIVEN", YesNoNotGiven),
+            ("Reading Passage 2 has six paragraphs, A-F. Choose the correct heading for each paragraph from the list of headings below.", MatchingHeadings),
+            ("The passage has five sections. List of Headings i The early days ii A new approach", MatchingHeadings),
+            ("Which paragraph contains the following information?", MatchingInformation),
+            ("Which section of the passage mentions the following? Write the correct letter, A-G.", MatchingInformation),
+            ("Match each piece of information with the correct paragraph.", MatchingInformation),
+            ("Look at the following statements and the list of people below. Match each statement with the correct person, A, B or C.", MatchingFeatures),
+            ("Look at the following inventions and the list of countries below. Match each invention with the correct country.", MatchingFeatures),
+            ("Choose your answers from the box and write the letters A-G next to Questions 1-4.", MatchingFeatures),
+            ("What opinion is given about each museum? Write the correct letter, A, B or C, next to Questions 1-4.", MatchingFeatures),
+            ("Write the correct letter, A, B or C, in boxes 6-10 on your answer sheet.", MatchingFeatures),
+            ("Choose FOUR answers from the box and write the correct letter, A-F.", MatchingFeatures),
+            ("Complete each sentence with the correct ending, A-G, below.", MatchingSentenceEndings),
+            ("Match each sentence beginning with the correct sentence endings.", MatchingSentenceEndings),
+            ("Classify the following features as characterising A the Minoans B the Mycenaeans", Classification),
+            ("Choose the correct letter, A, B, C or D.", SingleChoice),
+            ("Choose the correct letter, A, B or C.", SingleChoice),
+            ("Choose the correct answer.", SingleChoice),
+            ("Choose TWO letters, A-E.", MultipleChoice),
+            ("Choose 2 letters, A-E.", MultipleChoice),
+            ("Which TWO of the following statements are made about the scheme?", MultipleChoice),
+            ("Which THREE of the following are mentioned by the writer?", MultipleChoice),
+            ("Complete the sentences below. Choose ONE WORD ONLY.", SentenceCompletion),
+            ("Complete the following sentences. Use NO MORE THAN 2 WORDS.", SentenceCompletion),
+            ("Fill in the gaps. Write ONE WORD ONLY.", SentenceCompletion),
+            ("Fill in the blanks with words from the passage.", SentenceCompletion),
+            ("Complete the summary below.", SummaryCompletion),
+            ("Complete the summary using the list of people below.", SummaryCompletion),
+            ("Complete the following text. Write ONE WORD ONLY.", SummaryCompletion),
+            ("Complete the description below.", SummaryCompletion),
+            ("Complete the notes below.", NoteCompletion),
+            ("Completethenotesbelow", NoteCompletion),
+            ("Complete the information below.", NoteCompletion),
+            ("Complete the timeline below.", NoteCompletion),
+            ("Complete the notes below. Early form of writing", NoteCompletion),
+            ("Complete the notes below about the round table discussion.", NoteCompletion),
+            ("Complete the table below.", TableCompletion),
+            ("Complete the information in the table below.", TableCompletion),
+            ("Fill in the table below.", TableCompletion),
+            ("Complete the form below.", FormCompletion),
+            ("Complete the Health Centre registration form.", FormCompletion),
+            ("Complete the flow-chart below.", FlowchartCompletion),
+            ("Complete the flow chart below.", FlowchartCompletion),
+            ("Completetheflow-chartbelow", FlowchartCompletion),
+            ("Label the diagram below.", DiagramLabelCompletion),
+            ("Complete the diagram below.", DiagramLabelCompletion),
+            ("Label the map below. Write the correct letter, A-H, next to Questions 11-15.", PlanMapLabelCompletion),
+            ("Label the plan below.", PlanMapLabelCompletion),
+            ("判断题", TrueFalseNotGiven),
+            ("选择题", SingleChoice),
+            ("多选题", MultipleChoice),
+            ("填空题", SentenceCompletion),
+            ("段落匹配", MatchingInformation),
+            ("信息匹配", MatchingInformation),
+            ("小标题", MatchingHeadings),
+            ("人名匹配", MatchingFeatures),
+            ("简答题", ShortAnswer),
+            ("流程图", FlowchartCompletion),
+            ("表格题", TableCompletion),
+            ("地图题", PlanMapLabelCompletion),
+        ];
+        let wrong = cases
+            .iter()
+            .filter(|(text, expected)| classify_instruction_task_type(text).as_ref() != Some(expected))
+            .map(|(text, expected)| format!("{text:?}: expected {expected:?}, got {:?}", classify_instruction_task_type(text)))
+            .collect::<Vec<_>>();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn stems_and_substrings_do_not_decide_the_task_type() {
+        for (text, forbidden) in [
+            ("Questions 1-2 Answer the questions below. 1 What were the matching socks made of?", TaskTypeV2::MatchingFeatures),
+            ("Questions 1-2 Choose the correct letter, A, B, C or D. 1 The third paragraph of the letter matches which idea?", TaskTypeV2::MatchingInformation),
+            ("Questions 1-2 Complete the sentences below. 1 They plan to label every ______", TaskTypeV2::PlanMapLabelCompletion),
+            ("Questions 7-8 Complete the notes below. Early form of writing 7 ______", TaskTypeV2::FormCompletion),
+            ("Questions 7-8 Complete the notes below. The round table 7 ______", TaskTypeV2::TableCompletion),
+            ("Complete the sentences below: nobody had not given up.", TaskTypeV2::YesNoNotGiven),
+        ] {
+            assert_ne!(classify_instruction_task_type(text), Some(forbidden), "{text:?}");
+        }
+        for text in ["The festival is matchless.", "Reading Passage 1 planted the seed."] {
+            assert_eq!(classify_instruction_task_type(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn unrecognised_wording_is_a_visible_low_confidence_fallback() {
+        let result = infer_instruction_signature(
+            "Questions 1-3 Think about the passage.", &range(), Some("short_answer"), Vec::new());
+        assert_eq!(result.signature.task_type, TaskTypeV2::ShortAnswer);
+        assert!(result.signature.confidence < 0.7, "{result:?}");
+        assert!(result.warnings.iter().any(|w| w == "instruction_signature_unrecognised_task_type"));
+        let answered = infer_instruction_signature(
+            "Answer the questions below.", &range(), Some("short_answer"), Vec::new());
+        assert!(answered.signature.confidence >= 0.7, "{answered:?}");
+    }
+
+    #[test]
+    fn word_limit_wordings() {
+        for (text, words, numbers) in [
+            ("Write ONE NUMBER ONLY.", None, Some(1)),
+            ("Write NO MORE THAN 3 WORDS.", Some(3), None),
+            ("Write no more than 2 WORDS for each answer.", Some(2), None),
+            ("Write no more than two words and/or numbers.", Some(2), Some(1)),
+            ("Write ONE WORD OR A NUMBER.", Some(1), Some(1)),
+        ] {
+            let limit = parse_word_limit(&text.to_ascii_lowercase()).expect(text);
+            assert_eq!((limit.max_words, limit.max_numbers), (words, numbers), "{text}");
+        }
+    }
+
+    #[test]
+    fn negated_reuse_wording_forbids_reuse() {
+        for (text, expected) in [
+            ("you may not use any letter more than once.", false),
+            ("no letter may be used more than once.", false),
+            ("letters cannot be used more than once", false),
+            ("you may use any letter more than once.", true),
+            ("you do not need all the letters. you may use any letter more than once.", true),
+        ] {
+            assert_eq!(stated_reuse(text), Some(expected), "{text}");
+        }
     }
 }

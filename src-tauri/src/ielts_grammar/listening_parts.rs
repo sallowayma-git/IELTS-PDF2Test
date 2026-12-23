@@ -12,7 +12,7 @@
 //! `ielts_grammar/mod.rs` declares `pub(crate) mod listening_parts;`.
 
 use crate::ielts_grammar::question_number::{
-    parse_question_expression_detailed, starts_with_question_heading,
+    normalize_question_text, parse_question_expression_detailed, starts_with_question_heading,
 };
 
 /// One `Questions a-b` heading found inside a part.
@@ -56,21 +56,28 @@ pub(crate) struct ListeningPartsResult {
 /// `PART 4`, `Part 2:`. Running text that merely mentions a section
 /// (`Section 1 explains ...`) is rejected, as is any ordinal outside 1-4.
 pub(crate) fn parse_part_heading(text: &str) -> Option<(String, u32)> {
-    let upper = text.trim().to_ascii_uppercase();
+    let upper = normalize_question_text(text).to_ascii_uppercase();
     let (keyword, rest) = ["SECTION", "PART"]
         .iter()
         .find_map(|keyword| upper.strip_prefix(keyword).map(|rest| (*keyword, rest)))?;
-    // The whole line must be the heading: keyword, optional space, one digit,
-    // optional trailing punctuation.
-    let rest = rest
-        .trim_start()
-        .trim_end_matches(|ch: char| matches!(ch, ':' | '.' | '-') || ch.is_whitespace());
-    let mut chars = rest.chars();
-    let digit = chars.next()?.to_digit(10)?;
-    if chars.next().is_some() || !(1..=4).contains(&digit) {
+    let rest = rest.trim_start();
+    let (digit, tail) = [("ONE", 1), ("TWO", 2), ("THREE", 3), ("FOUR", 4)]
+        .iter()
+        .find_map(|(word, digit)| rest.strip_prefix(word).map(|tail| (*digit, tail)))
+        .or_else(|| {
+            let mut chars = rest.chars();
+            let digit = chars.next()?.to_digit(10)?;
+            Some((digit, chars.as_str()))
+        })?;
+    if !(1..=4).contains(&digit) || tail.starts_with(|ch: char| ch.is_ascii_alphanumeric()) && !tail.starts_with("QUESTION") {
         return None;
     }
-    Some((format!("{keyword} {digit}"), digit))
+    // After the number: nothing, the question heading, or a short title set off
+    // by a dash, colon or bracket. Running prose stays rejected.
+    let tail = tail.trim();
+    let titled = tail.starts_with(['-', ':', '(', '|']) && tail.split_whitespace().count() <= 10;
+    let bare = tail.chars().all(|ch| matches!(ch, ':' | '.' | '-' | ' '));
+    (bare || titled || starts_with_question_heading(tail)).then(|| (format!("{keyword} {digit}"), digit))
 }
 
 fn push_warning(warnings: &mut Vec<String>, code: &str) {
@@ -86,6 +93,7 @@ fn push_warning(warnings: &mut Vec<String>, code: &str) {
 pub(crate) fn detect_listening_parts(lines: &[&str]) -> ListeningPartsResult {
     let mut result = ListeningPartsResult::default();
     for (line_index, line) in lines.iter().enumerate() {
+        let mut line: &str = line;
         if let Some((display_label, ordinal)) = parse_part_heading(line) {
             if result
                 .parts
@@ -101,7 +109,11 @@ pub(crate) fn detect_listening_parts(lines: &[&str]) -> ListeningPartsResult {
                 question_numbers: Vec::new(),
                 groups: Vec::new(),
             });
-            continue;
+            // `SECTION 1 Questions 1-10`: the same line also opens a group.
+            match line.to_ascii_lowercase().find("question") {
+                Some(position) => line = &line[position..],
+                None => continue,
+            }
         }
         if !starts_with_question_heading(line) {
             continue;
@@ -375,5 +387,14 @@ mod tests {
                 .sum::<usize>(),
             all.len()
         );
+    }
+
+    #[test]
+    fn part_heading_with_inline_questions_or_title() {
+        for text in ["SECTION 1 Questions 1-10", "PART 1 – Questions 1-10", "Part One", "PART 1 - At the library"] {
+            assert_eq!(parse_part_heading(text).map(|(_, n)| n), Some(1), "{text:?}");
+        }
+        let result = detect_listening_parts(&["SECTION 1 Questions 1-10", "Complete the form below."]);
+        assert_eq!(result.parts[0].question_numbers, (1..=10).collect::<Vec<_>>());
     }
 }

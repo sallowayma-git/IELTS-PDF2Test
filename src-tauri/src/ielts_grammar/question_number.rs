@@ -14,20 +14,129 @@ enum ExpressionItem {
     Range(u32, u32),
 }
 
+/// Full-width ASCII and ideographic space folded to their half-width forms.
+/// Always one char to one char, so byte offsets can be mapped by char count.
+pub(crate) fn fold_width(ch: char) -> char {
+    match ch {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(ch as u32 - 0xfee0).unwrap_or(ch),
+        '\u{3000}' => ' ',
+        _ => ch,
+    }
+}
+
+const HEADING_WRAPPERS: [char; 6] = ['#', '(', '[', '【', '*', ' '];
+
+/// Match a question keyword starting at `start` of an ASCII-lowercased string.
+/// Returns (end, is_plural). Tolerates glyph-split words (`q uestions`) and the
+/// Chinese forms `问题 1-5`, `题目 1-5`, `第1-5题`.
+fn question_word_at(lower: &str, start: usize) -> Option<(usize, bool)> {
+    let rest = &lower[start..];
+    let digit_follows = |from: usize| {
+        lower[from..]
+            .trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, ':' | '(' | '[' | '#'))
+            .starts_with(|ch: char| ch.is_ascii_digit())
+    };
+    for word in ["问题", "题目"] {
+        if rest.starts_with(word) {
+            let end = start + word.len();
+            return digit_follows(end).then_some((end, true));
+        }
+    }
+    if rest.starts_with('第') {
+        let end = start + '第'.len_utf8();
+        let closes = lower[end..].chars().take(16).any(|ch| ch == '题');
+        return (closes && digit_follows(end)).then_some((end, true));
+    }
+    if !rest.starts_with('q')
+        || lower[..start]
+            .chars()
+            .last()
+            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return None;
+    }
+    let mut end = start + 1;
+    for expected in "uestion".chars() {
+        if lower[end..].starts_with(' ') {
+            end += 1;
+        }
+        if !lower[end..].starts_with(expected) {
+            return None;
+        }
+        end += 1;
+    }
+    let plural = lower[end..].starts_with('s');
+    if plural {
+        end += 1;
+    }
+    // `questions1-10` is a real PDF text-layer output.  A digit immediately
+    // after the keyword is therefore valid; letters and `_` still mean this is
+    // part of another word.
+    let after_ok = !lower[end..]
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_');
+    after_ok.then_some((end, plural))
+}
+
+/// Strip a leading `SECTION 1` / `PART 2 -` / `READING PASSAGE 1` label.
+fn strip_part_label(lower: &str) -> Option<&str> {
+    let rest = ["reading passage", "section", "part"]
+        .iter()
+        .find_map(|label| lower.strip_prefix(label))?
+        .trim_start();
+    let rest = rest.strip_prefix(|ch: char| ch.is_ascii_digit())?;
+    Some(rest.trim_start_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, ':' | '.' | '-' | '|' | '(' | ',')
+    }))
+}
+
 /// Whether a line opens with a `Question(s) <n>` heading. Accepts the compact
 /// `Questions1-4` form that PDFs without space glyphs produce, but never a
 /// longer word such as `Questionnaire`.
 pub(crate) fn starts_with_question_heading(text: &str) -> bool {
-    let lower = text
-        .trim_start()
-        .trim_start_matches('#')
-        .trim_start()
-        .to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("questions")
-        .or_else(|| lower.strip_prefix("question"));
-    rest.and_then(|rest| rest.chars().next())
-        .is_some_and(|ch| ch.is_whitespace() || ch.is_ascii_digit())
+    let lower = normalize_question_text(text).to_ascii_lowercase();
+    let mut lower = lower.trim_start_matches(HEADING_WRAPPERS);
+    let mut labelled = false;
+    if let Some(rest) = strip_part_label(lower) {
+        lower = rest;
+        labelled = true;
+    }
+    let Some((end, _)) = question_word_at(lower, 0) else {
+        return false;
+    };
+    let rest = &lower[end..];
+    let numbered = rest
+        .trim_start_matches(|ch: char| {
+            ch.is_whitespace() || matches!(ch, ':' | '#' | '(' | '[' | '.' | '-')
+        })
+        .starts_with(|ch: char| ch.is_ascii_digit());
+    if labelled || !lower.starts_with('q') {
+        return numbered;
+    }
+    match rest.chars().next() {
+        Some(ch) if ch.is_whitespace() || ch.is_ascii_digit() => true,
+        Some(':' | '#' | '(' | '[' | '.' | '-') => numbered,
+        _ => false,
+    }
+}
+
+/// The question numbers of the first `Questions ...` expression anywhere in the
+/// text, reduced to the contiguous run that starts it (`27-30 and 36-40` gives
+/// 27-30). No prose-context filtering: callers decide what counts as a heading.
+pub(crate) fn leading_question_range(text: &str) -> Option<(u32, u32)> {
+    let normalized = normalize_question_text(text);
+    let (_, word_end) = find_question_word(&normalized)?;
+    let (items, _) = parse_expression_items(&normalized[word_end..])?;
+    let numbers = expand_items(&items)?;
+    let mut end = *numbers.first()?;
+    for number in numbers.iter().skip(1) {
+        if *number != end + 1 {
+            break;
+        }
+        end = *number;
+    }
+    Some((numbers[0], end))
 }
 
 /// Known IELTS instruction phrases, in canonical lowercase spacing.
@@ -44,6 +153,8 @@ fn instruction_cue_lexicon() -> &'static [String] {
             phrases.push(format!("choose {count} answers"));
             phrases.push(format!("choose {count} letters"));
         }
+        phrases.push("true false not given".to_string());
+        phrases.push("yes no not given".to_string());
         for container in [
             "form",
             "notes",
@@ -110,7 +221,8 @@ fn match_spacing_insensitive(text: &[char], start: usize, phrase: &str) -> Optio
 /// canonically spaced is returned unchanged apart from case. The source text
 /// and its evidence are never rewritten; only cue matching reads this view.
 pub(crate) fn instruction_cue_text(text: &str) -> String {
-    let lower = super::instruction_zone::normalize_instruction_text(text).to_ascii_lowercase();
+    let folded = text.chars().map(fold_width).collect::<String>();
+    let lower = super::instruction_zone::normalize_instruction_text(&folded).to_ascii_lowercase();
     let chars = lower.chars().collect::<Vec<_>>();
     let lexicon = instruction_cue_lexicon();
     let mut output = String::with_capacity(lower.len() + 16);
@@ -152,12 +264,15 @@ pub(crate) fn parse_question_expression(text: &str) -> Option<QuestionNumberExpr
 pub(crate) fn parse_question_expression_detailed(text: &str) -> Option<ParsedQuestionExpression> {
     let normalized = normalize_question_text(text);
     let (word_start, word_end) = find_question_word(&normalized)?;
-    if has_non_question_context(&normalized[..word_start]) {
+    let prefix = normalized[..word_start].to_ascii_lowercase();
+    let prefix = prefix.trim_start_matches(HEADING_WRAPPERS);
+    let part_label_only = strip_part_label(prefix).is_some_and(str::is_empty);
+    if !part_label_only && has_non_question_context(prefix) {
         return None;
     }
 
     let raw_tail = &normalized[word_end..];
-    let items = parse_expression_items(raw_tail)?;
+    let (items, _) = parse_expression_items(raw_tail)?;
     let numbers = expand_items(&items)?;
     if numbers.is_empty() || numbers.windows(2).any(|pair| pair[0] >= pair[1]) {
         return None;
@@ -192,94 +307,65 @@ pub(crate) fn expand_expression(expression: &QuestionNumberExpressionV2) -> Vec<
 }
 
 pub(crate) fn normalize_question_text(text: &str) -> String {
-    text.chars()
-        .map(|ch| match ch {
-            '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2212}' => '-',
+    let collapsed = text
+        .chars()
+        .map(|ch| match fold_width(ch) {
+            '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2212}' | '~'
+            | '\u{301c}' => '-',
             '\u{00a0}' | '\u{2007}' | '\u{202f}' => ' ',
-            _ => ch,
+            other => other,
         })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    // `1一5`: the CJK numeral one typed (or OCR'd) in place of a range dash.
+    let chars = collapsed.chars().collect::<Vec<_>>();
+    let digit_at = |index: Option<usize>, step: isize| {
+        let mut index = index;
+        while let Some(at) = index {
+            match chars.get(at) {
+                Some(' ') => index = at.checked_add_signed(step),
+                other => return other.is_some_and(char::is_ascii_digit),
+            }
+        }
+        false
+    };
+    chars
+        .iter()
+        .enumerate()
+        .map(|(at, ch)| {
+            if *ch == '一' && digit_at(at.checked_sub(1), -1) && digit_at(Some(at + 1), 1) {
+                '-'
+            } else {
+                *ch
+            }
+        })
+        .collect()
 }
 
+/// Byte offset, in the whitespace-normalized text, just past the expression.
 pub(crate) fn question_expression_end(text: &str) -> Option<usize> {
     let normalized = normalize_question_text(text);
-    let (_, mut cursor) = find_question_word(&normalized)?;
-    loop {
-        let number = parse_number_at(&normalized, cursor)?;
-        cursor = number.1;
-        while cursor < normalized.len()
-            && normalized[cursor..]
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_whitespace())
-        {
-            cursor += normalized[cursor..].chars().next()?.len_utf8();
-        }
-        if cursor < normalized.len() && normalized[cursor..].starts_with('-') {
-            cursor += 1;
-            let end = parse_number_at(&normalized, cursor)?;
-            cursor = end.1;
-        } else if normalized[cursor..].to_ascii_lowercase().starts_with("to ") {
-            cursor += 2;
-            let end = parse_number_at(&normalized, cursor)?;
-            cursor = end.1;
-        }
-        let before_separator = cursor;
-        while cursor < normalized.len()
-            && normalized[cursor..]
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_whitespace())
-        {
-            cursor += normalized[cursor..].chars().next()?.len_utf8();
-        }
-        if cursor < normalized.len() && normalized[cursor..].starts_with(',') {
-            cursor += 1;
-            continue;
-        }
-        if normalized[cursor..]
-            .to_ascii_lowercase()
-            .starts_with("and ")
-        {
-            cursor += 3;
-            continue;
-        }
-        cursor = before_separator;
-        break;
-    }
-    Some(cursor)
+    let (_, word_end) = find_question_word(&normalized)?;
+    let (_, end) = parse_expression_items(&normalized[word_end..])?;
+    Some(word_end + end)
 }
 
+/// The first plural question keyword, otherwise the first singular one.
 fn find_question_word(text: &str) -> Option<(usize, usize)> {
     let lower = text.to_ascii_lowercase();
-    for word in ["questions", "question"] {
-        let mut offset = 0usize;
-        while let Some(relative) = lower[offset..].find(word) {
-            let start = offset + relative;
-            let end = start + word.len();
-            let before_ok = start == 0
-                || !lower[..start]
-                    .chars()
-                    .last()
-                    .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-            let after_ok = end == lower.len()
-                || !lower[end..]
-                    .chars()
-                    .next()
-                    // `questions1-10` is a real PDF text-layer output.  A digit
-                    // immediately after the keyword is therefore valid; letters
-                    // and `_` still mean this is part of another word.
-                    .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_');
-            if before_ok && after_ok {
-                return Some((start, end));
+    let mut singular = None;
+    for (start, _) in lower.char_indices() {
+        match question_word_at(&lower, start) {
+            Some((end, true)) => return Some((start, end)),
+            Some((end, false)) => {
+                singular.get_or_insert((start, end));
             }
-            offset = end;
+            None => {}
         }
     }
-    None
+    singular
 }
 
 fn has_non_question_context(prefix: &str) -> bool {
@@ -289,84 +375,75 @@ fn has_non_question_context(prefix: &str) -> bool {
         .any(|marker| lower.contains(marker))
 }
 
-fn parse_expression_items(text: &str) -> Option<Vec<ExpressionItem>> {
-    let mut cursor = 0usize;
-    let mut items = Vec::new();
-    let mut expect_number = true;
-    while cursor < text.len() {
-        while cursor < text.len()
-            && text[cursor..]
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_whitespace() || (expect_number && ch == ','))
-        {
-            cursor += text[cursor..].chars().next()?.len_utf8();
-        }
-        if cursor >= text.len() {
-            break;
-        }
-        if !expect_number {
-            while cursor < text.len()
-                && text[cursor..]
-                    .chars()
-                    .next()
-                    .is_some_and(|ch| ch.is_whitespace())
-            {
-                cursor += text[cursor..].chars().next()?.len_utf8();
-            }
-            if cursor < text.len() && text[cursor..].starts_with(',') {
-                cursor += 1;
-                expect_number = true;
-                continue;
-            }
-            let remaining = text[cursor..].to_ascii_lowercase();
-            if remaining.starts_with("and ") || remaining == "and" {
-                cursor += 3;
-                expect_number = true;
-                continue;
-            }
-            break;
-        }
-        let start = parse_number_at(text, cursor)?;
-        cursor = start.1;
-        while cursor < text.len()
-            && text[cursor..]
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_whitespace())
-        {
-            cursor += text[cursor..].chars().next()?.len_utf8();
-        }
-        if cursor < text.len() && text[cursor..].starts_with('-') {
-            cursor += 1;
-            while cursor < text.len()
-                && text[cursor..]
-                    .chars()
-                    .next()
-                    .is_some_and(|ch| ch.is_whitespace())
-            {
-                cursor += text[cursor..].chars().next()?.len_utf8();
-            }
-            let end = parse_number_at(text, cursor)?;
-            if end.0 <= start.0 {
-                return None;
-            }
-            cursor = end.1;
-            items.push(ExpressionItem::Range(start.0, end.0));
-        } else if text[cursor..].to_ascii_lowercase().starts_with("to ") {
-            cursor += 2;
-            let end = parse_number_at(text, cursor)?;
-            if end.0 <= start.0 {
-                return None;
-            }
-            cursor = end.1;
-            items.push(ExpressionItem::Range(start.0, end.0));
-        } else {
-            items.push(ExpressionItem::Number(start.0));
-        }
-        expect_number = false;
+fn skip_chars(text: &str, cursor: usize, skip: impl Fn(char) -> bool) -> usize {
+    cursor + (text[cursor..].len() - text[cursor..].trim_start_matches(skip).len())
+}
+
+/// One `N`, `N-M` or `N to M` item. `None` when there is no number or the range
+/// is inverted.
+fn parse_expression_item(text: &str, cursor: usize) -> Option<(ExpressionItem, usize)> {
+    let (start, after) = parse_number_at(text, cursor)?;
+    let next = skip_chars(text, after, char::is_whitespace);
+    let tail = text[next..].to_ascii_lowercase();
+    let width = if tail.starts_with('-') {
+        1
+    } else if tail
+        .strip_prefix("to")
+        .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_whitespace() || ch.is_ascii_digit()))
+    {
+        2
+    } else {
+        return Some((ExpressionItem::Number(start), after));
+    };
+    match parse_number_at(text, next + width) {
+        Some((end, cursor)) if end > start => Some((ExpressionItem::Range(start, end), cursor)),
+        // `Questions 1-1`
+        Some((end, cursor)) if end == start => Some((ExpressionItem::Number(start), cursor)),
+        Some(_) => None,
+        None => Some((ExpressionItem::Number(start), after)),
     }
-    (!items.is_empty()).then_some(items)
+}
+
+/// Items separated by `,`, `and` or `&`. A separator that is not followed by a
+/// larger number ends the expression (`Questions 1-5, in boxes ...`).
+fn parse_expression_items(text: &str) -> Option<(Vec<ExpressionItem>, usize)> {
+    let start = skip_chars(text, 0, |ch| {
+        ch.is_whitespace() || matches!(ch, ':' | '#' | '(' | '[' | ',')
+    });
+    let (first, mut cursor) = parse_expression_item(text, start)?;
+    let mut items = vec![first];
+    loop {
+        let mut next = skip_chars(text, cursor, char::is_whitespace);
+        let mut separated = false;
+        if text[next..].starts_with(',') {
+            next = skip_chars(text, next + 1, char::is_whitespace);
+            separated = true;
+        }
+        let tail = text[next..].to_ascii_lowercase();
+        if tail.starts_with('&') {
+            next += 1;
+            separated = true;
+        } else if tail.starts_with("and ") {
+            next += 3;
+            separated = true;
+        }
+        if !separated {
+            break;
+        }
+        let previous = match items.last()? {
+            ExpressionItem::Number(number) | ExpressionItem::Range(_, number) => *number,
+        };
+        match parse_expression_item(text, next) {
+            Some((item @ (ExpressionItem::Number(n) | ExpressionItem::Range(n, _)), end))
+                if n > previous && n <= 200 =>
+            {
+                items.push(item);
+                cursor = end;
+            }
+            _ => break,
+        }
+    }
+    Some((items, cursor))
 }
 
 fn parse_number_at(text: &str, mut cursor: usize) -> Option<(u32, usize)> {
@@ -561,6 +638,29 @@ mod tests {
             "The committee could choose four new members for the section next year.",
         ] {
             assert_eq!(instruction_cue_text(text), text.to_ascii_lowercase(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn heading_range_variants() {
+        for text in [
+            "Questions 1 to 5", "Questions 1~5", "Questions 1～5", "Questions 1−5", "Questions 1一5",
+            "Questions 1－5", "Questions (1-5)", "Questions １－５", "Questions: 1-5", "(Questions 1-5)",
+            "Q uestions 1-5", "问题 1-5", "第1-5题", "Questions 1-5, in boxes 1-5", "Questions 1-5 and choose",
+            "SECTION 1 Questions 1-5", "PART 1 – Questions 1-5",
+        ] {
+            assert!(starts_with_question_heading(text), "{text:?}");
+            assert_eq!(leading_question_range(text), Some((1, 5)), "{text:?}");
+        }
+        for text in ["Questions 1, 2 and 3", "Questions 1, 2, and 3", "Questions 1, 2 & 3"] {
+            assert_eq!(leading_question_range(text), Some((1, 3)), "{text:?}");
+        }
+        assert_eq!(leading_question_range("Questions 1 & 2"), Some((1, 2)));
+        for text in [
+            "answer questions 1-5 on page 3",
+            "You should spend about 20 minutes on Questions 1-13, which are based on Reading Passage 1",
+        ] {
+            assert!(!starts_with_question_heading(text), "{text:?}");
         }
     }
 }

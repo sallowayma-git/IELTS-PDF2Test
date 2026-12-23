@@ -149,14 +149,24 @@ pub(crate) fn normalize(response: &Value) -> CommandResult<Value> {
     )
 }
 
+/// Some gateways stream SSE without the `text/event-stream` content type.
+pub(crate) fn looks_like_sse(text: &str) -> bool {
+    let head = text.trim_start_matches('\u{feff}').trim_start();
+    ["data:", "event:", ":"].iter().any(|p| head.starts_with(p))
+}
+
 /// Consume complete SSE frames, including CRLF and multiline data. Never infer
 /// success from deltas, [DONE], or a socket closing without a terminal event.
 pub(crate) fn decode(text: &str, sse: bool) -> CommandResult<Value> {
     if !sse {
         return serde_json::from_str(text).map_err(|_| "llm_responses_invalid_json".into());
     }
-    let normalized = text.replace("\r\n", "\n");
-    let mut completed = None;
+    let normalized = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mut completed: Option<Value> = None;
+    // With `store:false` the ChatGPT backend can finish with an empty `output`
+    // and deliver items only as `response.output_item.done` (codex-rs reads
+    // nothing else). Keyed by output_index so a repeated event cannot duplicate.
+    let mut items = std::collections::BTreeMap::new();
     for frame in normalized.split("\n\n") {
         let data = frame
             .lines()
@@ -170,6 +180,17 @@ pub(crate) fn decode(text: &str, sse: bool) -> CommandResult<Value> {
             serde_json::from_str(&data).map_err(|_| "llm_responses_invalid_event")?;
         match event["type"].as_str() {
             Some("response.completed") => completed = Some(event["response"].clone()),
+            Some("response.output_item.done") if event["item"].is_object() => {
+                let index = event["output_index"].as_u64().unwrap_or_else(|| {
+                    let id = &event["item"]["id"];
+                    items
+                        .iter()
+                        .find(|(_, item): &(&u64, &Value)| !id.is_null() && &item["id"] == id)
+                        .map(|(index, _)| *index)
+                        .unwrap_or(items.len() as u64)
+                });
+                items.insert(index, event["item"].clone());
+            }
             Some("response.failed" | "response.incomplete") => return Ok(event["response"].clone()),
             Some("error") => {
                 return Err(format!(
@@ -180,7 +201,14 @@ pub(crate) fn decode(text: &str, sse: bool) -> CommandResult<Value> {
             _ => {}
         }
     }
-    completed.ok_or_else(|| "llm_responses_stream_interrupted".into())
+    let mut completed = completed.ok_or("llm_responses_stream_interrupted")?;
+    if completed.is_object()
+        && !items.is_empty()
+        && completed["output"].as_array().is_none_or(Vec::is_empty)
+    {
+        completed["output"] = Value::Array(items.into_values().collect());
+    }
+    Ok(completed)
 }
 
 #[cfg(test)]
@@ -202,6 +230,20 @@ mod tests {
         assert_eq!(oauth["stream"], true);
         assert_eq!(oauth["store"], false);
         assert_eq!(oauth["input"][0]["role"], "developer");
+    }
+    #[test]
+    fn output_items_fill_an_empty_completed_output_without_duplicates() {
+        let item = json!({"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","content":[{"type":"output_text","text":"{}"}]}});
+        let done = |output: Value| json!({"type":"response.completed","response":{"status":"completed","output":output}});
+        let text = |events: &[&Value]| {
+            let stream: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+            normalize(&decode(&stream, true).unwrap()).map(|v| v["choices"][0]["message"]["content"].clone())
+        };
+        for output in [json!([]), Value::Null] {
+            assert_eq!(text(&[&item, &item, &done(output)]).unwrap(), "{}");
+        }
+        assert_eq!(text(&[&item, &done(json!([item["item"]]))]).unwrap(), "{}");
+        assert!(decode(&format!("data: {item}\n\n"), true).is_err());
     }
     #[test]
     fn terminal_response_required_and_reasoning_excluded() {

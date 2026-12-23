@@ -783,11 +783,26 @@ fn docx_part_plain_text(xml: &[u8]) -> String {
                     }
                 }
             }
+            Ok(Event::GeneralRef(event)) => {
+                if in_text {
+                    let raw = String::from_utf8_lossy(event.as_ref());
+                    out.push_str(&crate::docx_ingest::xml::decode_general_reference(
+                        raw.as_ref(),
+                    ));
+                }
+            }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
     out
+}
+
+#[cfg(test)]
+#[test]
+fn docx_part_plain_text_keeps_character_references() {
+    let xml = br#"<w:document><w:p><w:r><w:t>R&amp;D &#x2019;</w:t></w:r></w:p></w:document>"#;
+    assert_eq!(docx_part_plain_text(xml).trim(), "R&D \u{2019}");
 }
 
 /// XML 元素名的本地名（去掉 `w:` 之类命名空间前缀），用于 `<w:t>`/`<w:p>` 判断。

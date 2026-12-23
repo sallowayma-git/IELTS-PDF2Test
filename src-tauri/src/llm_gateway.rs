@@ -134,9 +134,136 @@ struct LlmCallTrace {
     escalation_level: Option<u32>,
     pages_included: Option<Vec<u64>>,
     estimated_input_tokens: Option<usize>,
+    /// 同一次调用里被重试掉、但服务端已报过 usage 的尝试；仍要计入 token 预算。
+    retried_usage: Vec<Value>,
+}
+
+/// Which job the gateway call on this thread belongs to. Set for the duration of
+/// one `run_llm_gateway` call only; [`CallSessionGuard`] restores it on every
+/// exit path so a reused worker thread cannot carry job A's identity into job B.
+#[derive(Clone)]
+struct CallSession {
+    root: PathBuf,
+    job_id: String,
+    family: &'static str,
+}
+
+struct CallSessionGuard(Option<CallSession>);
+
+impl CallSessionGuard {
+    fn enter(root: &Path, job_id: &str, command_name: &str) -> Self {
+        let session = CallSession {
+            root: root.to_path_buf(),
+            job_id: job_id.to_string(),
+            family: purpose_family(command_name),
+        };
+        Self(CALL_SESSION.with(|slot| slot.borrow_mut().replace(session)))
+    }
+}
+
+impl Drop for CallSessionGuard {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        CALL_SESSION.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Commands that share a prompt prefix (and whose retries continue one another).
+fn purpose_family(command_name: &str) -> &'static str {
+    match command_name {
+        "generate_exam_direct" => "direct",
+        "generate_authoring_candidate" => "candidate",
+        "repair_authoring_step" => "repair",
+        "transcribe_pdf_images" | "extract_pdf_image_answers" => "vision",
+        "adjudicate_divergence" | "verify_source_answers" => "review",
+        "classify_group" | "extract_group" | "generate_pdf_reading_outline" => "structure",
+        _ => "other",
+    }
+}
+
+/// Opaque, UUID-shaped cache/session key for the current call, or `None` outside
+/// `run_llm_gateway`.
+///
+/// Prompt prefixes such as the system prompt are identical across jobs, so one
+/// shared key would give slightly better cache reuse for that prefix. We isolate
+/// per job anyway: the same value is sent as a session id, and unrelated jobs,
+/// accounts or profiles must never look like one conversation to the backend.
+/// Only the digest leaves the machine; no names, e-mail addresses or paths.
+fn session_key(profile: &Value, account: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    CALL_SESSION.with(|slot| {
+        let slot = slot.borrow();
+        let session = slot.as_ref()?;
+        let mut hash = Sha256::new();
+        for part in [
+            "pdf2test-session-v1",
+            profile["baseUrl"].as_str().unwrap_or_default(),
+            profile["profileId"].as_str().unwrap_or_default(),
+            account,
+            profile["model"].as_str().unwrap_or_default(),
+            session.job_id.as_str(),
+            session.family,
+        ] {
+            hash.update((part.len() as u64).to_le_bytes());
+            hash.update(part.as_bytes());
+        }
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&hash.finalize()[..16]);
+        Some(uuid::Builder::from_random_bytes(bytes).into_uuid().to_string())
+    })
+}
+
+/// Unknown body fields can be rejected by OpenAI-compatible third parties, so
+/// API-key profiles only get `prompt_cache_key` on OpenAI's own host.
+fn is_official_openai_host(profile: &Value) -> bool {
+    llm_base_url(profile)
+        .and_then(|url| reqwest::Url::parse(&url).ok())
+        .is_some_and(|url| url.scheme() == "https" && url.host_str() == Some("api.openai.com"))
+}
+
+/// Session-affinity headers of codex-rs for the ChatGPT backend
+/// (`codex-api/src/requests/headers.rs` `build_session_headers` and
+/// `codex-api/src/endpoint/responses.rs`); for a root thread all three carry the
+/// same id as the body's `prompt_cache_key`.
+const CODEX_SESSION_HEADERS: [&str; 3] = ["session-id", "thread-id", "x-client-request-id"];
+
+/// Whether the user asked to stop the job this call belongs to. Read-only, and
+/// false whenever that cannot be determined.
+fn call_cancel_requested() -> bool {
+    let Some(session) = CALL_SESSION.with(|slot| slot.borrow().clone()) else {
+        return false;
+    };
+    rusqlite::Connection::open_with_flags(
+        crate::db::db_path(&session.root),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .and_then(|conn| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM processing_jobs_v2 WHERE id = ?1 AND cancel_requested_at IS NOT NULL)",
+            [&session.job_id],
+            |row| row.get::<_, bool>(0),
+        )
+    })
+    .unwrap_or(false)
+}
+
+/// Sleep before a retry, giving up early (`false`) when the job is cancelled.
+fn wait_before_retry(delay: Duration) -> bool {
+    let until = Instant::now() + delay;
+    loop {
+        if call_cancel_requested() {
+            return false;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        thread::sleep(left.min(Duration::from_millis(200)));
+    }
 }
 
 thread_local! {
+    static CALL_SESSION: RefCell<Option<CallSession>> = const { RefCell::new(None) };
     static LLM_CALL_TRACE: RefCell<LlmCallTrace> = RefCell::new(LlmCallTrace::default());
     // Operational repair state, separate from opt-in request/response diagnostics.
     // The synchronous candidate caller consumes this on the same worker thread.
@@ -512,7 +639,7 @@ fn budget_block_reason(total: &LlmTokenUsageTotal, budget: u64) -> Option<String
     // 于是「未知」不再是不可观测的洞。只有达到设置上限才停止后续云端请求。
     if total.total_tokens() >= budget {
         Some(format!(
-            "cloud_token_budget_exceeded:{}:{};云端识别已停止：本次已使用 {} 个 token，达到设置上限 {}。可在设置中调高上限后重新导入。",
+            "cloud_token_budget_exceeded:{}:{};云端识别已停止：本任务累计已使用 {} 个 token（含此前的识别与重试），达到设置上限 {}。可在设置中调高上限后重新导入。",
             total.total_tokens(), budget, total.total_tokens(), budget
         ))
     } else {
@@ -652,6 +779,7 @@ fn run_llm_gateway_with_diagnostics(
         write_json(&input_path, &redact_llm_input_for_cache(&request_input))?;
     }
     let _stale = take_trace();
+    let _session = CallSessionGuard::enter(root, job_id, command_name);
     with_trace(|trace| trace.command_name = command_name.to_string());
     REJECTED_CANDIDATE.with(|candidate| *candidate.borrow_mut() = None);
     let started = std::time::Instant::now();
@@ -725,6 +853,11 @@ fn run_llm_gateway_with_diagnostics(
     let input_summary = summarize_llm_input(&request_input, step_index);
     if usage_accounted {
         usage_total.record(&usage_fields);
+    }
+    for retried in &trace.retried_usage {
+        usage_total.record(retried);
+    }
+    if usage_accounted || !trace.retried_usage.is_empty() {
         write_llm_token_usage_total(root, job_id, &usage_total)?;
     }
     let budget_reached = budget_block_reason(&usage_total, budget).is_some();
@@ -1236,7 +1369,23 @@ fn openai_post(profile: &Value, api_key: Option<&str>, mut body: Value) -> Comma
         body["max_tokens"] = json!(llm_max_output_tokens(profile));
     }
     let max_tokens = if crate::llm_responses::is_oauth(profile) { None } else { body.get("max_tokens").and_then(Value::as_u64) };
-    let wire_body = if crate::llm_responses::is_responses(profile) { crate::llm_responses::encode(&body, crate::llm_responses::is_oauth(profile))? } else { body.clone() };
+    let mut wire_body = if crate::llm_responses::is_responses(profile) { crate::llm_responses::encode(&body, crate::llm_responses::is_oauth(profile))? } else { body.clone() };
+    let oauth = crate::llm_responses::is_oauth(profile);
+    // The account is part of the key: a profile re-signed into another account
+    // (or given another API key) must not continue the previous session.
+    let account = if oauth {
+        crate::chatgpt_auth::account_identity(profile["profileId"].as_str().unwrap_or_default())
+            .unwrap_or_default()
+    } else {
+        api_key.unwrap_or_default().to_string()
+    };
+    let session = session_key(profile, &account);
+    if let Some(key) = session.as_deref() {
+        if oauth || is_official_openai_host(profile) {
+            wire_body["prompt_cache_key"] = json!(key);
+        }
+    }
+    let session_header = session.filter(|_| oauth);
     let body_bytes =
         serde_json::to_vec(&wire_body).map_err(|error| format!("llm_request_encode_failed:{error}"))?;
     let request_bytes = body_bytes.len() as u64;
@@ -1266,7 +1415,7 @@ fn openai_post(profile: &Value, api_key: Option<&str>, mut body: Value) -> Comma
         }
         let attempt_started = Instant::now();
         with_trace(|trace| trace.http_status = None);
-        let result = openai_post_once(profile, api_key, &body_bytes, remaining);
+        let result = openai_post_once(profile, api_key, session_header.as_deref(), &body_bytes, remaining);
         with_trace(|trace| {
             trace.attempts.push(json!({
                 "attempt": trace.attempts.len() + 1,
@@ -1292,9 +1441,23 @@ fn openai_post(profile: &Value, api_key: Option<&str>, mut body: Value) -> Comma
                 let delay = Duration::from_millis(retry_after_ms.max(backoff_ms));
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining <= delay {
+                    // Retrying before the server's Retry-After only burns attempts;
+                    // report what the server actually said.
+                    if retry_after_ms > backoff_ms {
+                        return Err(last_error);
+                    }
                     return Err(format!("llm_timeout_budget_exhausted:{}", last_error));
                 }
-                thread::sleep(delay);
+                if !wait_before_retry(delay) {
+                    break;
+                }
+                with_trace(|trace| {
+                    trace.finish_reason = None;
+                    let fields = trace.usage.take().map(|usage| normalized_usage_fields(&usage));
+                    if let Some(fields) = fields.filter(|fields| fields["total_tokens"].as_u64().is_some()) {
+                        trace.retried_usage.push(fields);
+                    }
+                });
             }
         }
     }
@@ -1302,8 +1465,13 @@ fn openai_post(profile: &Value, api_key: Option<&str>, mut body: Value) -> Comma
 }
 
 fn is_retryable_llm_http_error(error: &str) -> bool {
-    if error.contains("usage_limit_reached") || error.contains("subscription_sharing_usage_limit_exceeded") { return false; }
-    if error.starts_with("llm_http_timeout:")
+    if error.contains("usage_limit_reached") || error.contains("subscription_sharing_usage_limit_exceeded") || error.contains("insufficient_quota") { return false; }
+    if is_transient_stream_failure(error) {
+        return true;
+    }
+    if error == "llm_responses_stream_interrupted"
+        || error.starts_with("llm_http_transport_failed:")
+        || error.starts_with("llm_http_timeout:")
         || error.starts_with("llm_http_connect_failed:")
         || error.starts_with("llm_http_body_failed:")
     {
@@ -1319,6 +1487,61 @@ fn is_retryable_llm_http_error(error: &str) -> bool {
     matches!(status, 408 | 425 | 429) || (500..=599).contains(&status)
 }
 
+/// A `response.failed` / `error` event whose machine code says "try later".
+/// Only `code` / `type` are inspected, never the free-text message.
+fn is_transient_stream_failure(error: &str) -> bool {
+    let Some(payload) = error
+        .strip_prefix("llm_responses_failed:")
+        .or_else(|| error.strip_prefix("llm_responses_error:"))
+    else {
+        return false;
+    };
+    let Some(Ok(value)) = serde_json::Deserializer::from_str(payload)
+        .into_iter::<Value>()
+        .next()
+    else {
+        return false;
+    };
+    [&value, &value["error"]].iter().any(|node| {
+        ["code", "type"].iter().any(|key| {
+            matches!(
+                node[*key].as_str(),
+                Some(
+                    "server_error"
+                        | "server_is_overloaded"
+                        | "overloaded_error"
+                        | "overloaded"
+                        | "slow_down"
+                        | "rate_limit_exceeded"
+                        | "rate_limit_error"
+                )
+            )
+        })
+    })
+}
+
+/// In-stream rate limits carry no header, only "Please try again in 11.054s".
+fn retry_after_ms_from_message(error: &str) -> u64 {
+    let Some((_, rest)) = error.split_once("try again in ") else {
+        return 0;
+    };
+    let number: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let Ok(value) = number.trim_end_matches('.').parse::<f64>() else {
+        return 0;
+    };
+    let unit_ms = if rest[number.len()..].starts_with("ms") {
+        1.0
+    } else {
+        1_000.0
+    };
+    ((value * unit_ms) as u64).min(MAX_RETRY_AFTER_MS)
+}
+
+const MAX_RETRY_AFTER_MS: u64 = 60_000;
+
 /// Honor a server-provided Retry-After (seconds), capped so a hostile or
 /// misconfigured endpoint cannot stall the pipeline for minutes per retry.
 fn retry_after_ms_from_error(error: &str) -> u64 {
@@ -1328,20 +1551,20 @@ fn retry_after_ms_from_error(error: &str) -> u64 {
         .and_then(|suffix| suffix.split(';').next())
         .and_then(|value| value.trim().parse::<u64>().ok())
     {
-        return milliseconds.min(5_000);
+        return milliseconds.min(MAX_RETRY_AFTER_MS);
     }
     error
         .rsplit(";retry_after=")
         .next()
         .and_then(|suffix| suffix.split(';').next())
         .and_then(|value| value.trim().parse::<u64>().ok())
-        .map(|seconds| seconds.saturating_mul(1000).min(5_000))
-        .unwrap_or(0)
+        .map(|seconds| seconds.saturating_mul(1000).min(MAX_RETRY_AFTER_MS))
+        .unwrap_or_else(|| retry_after_ms_from_message(error))
 }
 
 fn retry_after_ms_from_header(value: &str) -> u64 {
     if let Ok(seconds) = value.trim().parse::<u64>() {
-        return seconds.saturating_mul(1000).min(5_000);
+        return seconds.saturating_mul(1000).min(MAX_RETRY_AFTER_MS);
     }
     let Ok(date) = chrono::DateTime::parse_from_rfc2822(value.trim()) else {
         return 0;
@@ -1351,12 +1574,13 @@ fn retry_after_ms_from_header(value: &str) -> u64 {
         .signed_duration_since(Utc::now())
         .num_milliseconds()
         .max(0) as u64;
-    delay.min(5_000)
+    delay.min(MAX_RETRY_AFTER_MS)
 }
 
 fn openai_post_once(
     profile: &Value,
     api_key: Option<&str>,
+    session: Option<&str>,
     body: &[u8],
     timeout: Duration,
 ) -> CommandResult<Value> {
@@ -1371,6 +1595,11 @@ fn openai_post_once(
         .post(endpoint)
         .header("content-type", "application/json")
         .body(body.to_vec());
+    if let Some(id) = session {
+        for name in CODEX_SESSION_HEADERS {
+            request = request.header(name, id);
+        }
+    }
     // Clone before signing so a 401 retry never carries both bearer tokens.
     let mut retry = None;
     if crate::llm_responses::is_oauth(profile) {
@@ -1439,6 +1668,7 @@ fn openai_post_once(
         ));
     }
     if crate::llm_responses::is_responses(profile) {
+        let sse = sse || crate::llm_responses::looks_like_sse(&text);
         let decoded = crate::llm_responses::decode(&text, sse)?;
         with_trace(|trace| {
             trace.response_bytes = text.len() as u64;
@@ -5590,6 +5820,150 @@ mod tests {
         assert!(openai_post(&profile,Some("synthetic-key"),body).unwrap_err().contains("truncated"));
     }
 
+    fn raw_http(status: u16, extra_headers: &str, body: &str) -> FakeReply {
+        FakeReply::Raw(format!(
+            "HTTP/1.1 {status} X\r\n{extra_headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        ))
+    }
+
+    fn responses_sse_ok() -> String {
+        format!(
+            "event: response.output_item.done\ndata: {}\n\nevent: response.completed\ndata: {}\n\n",
+            json!({"type":"response.output_item.done","output_index":0,"item":{"id":"m1","type":"message","content":[{"type":"output_text","text":"{}"}]}}),
+            json!({"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":3,"total_tokens":13}}})
+        )
+    }
+
+    fn post_against(replies: Vec<FakeReply>) -> (CommandResult<Value>, usize) {
+        let (base, requests) = fake_llm_server(replies);
+        let profile = json!({"provider":"OpenAiCompatible","protocol":"responses","baseUrl":base,"model":"test","timeoutMs":8000});
+        let body = json!({"model":"test","messages":[{"role":"user","content":"Return JSON"}]});
+        let result = openai_post(&profile, Some("synthetic-key"), body);
+        (result, requests.try_iter().count())
+    }
+
+    #[test]
+    fn sse_body_without_event_stream_content_type_is_decoded() {
+        let (result, count) = post_against(vec![raw_http(200, "content-type: text/plain\r\n", &responses_sse_ok())]);
+        assert_eq!(result.unwrap()["choices"][0]["message"]["content"], "{}");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn transient_transport_and_stream_failures_are_retried() {
+        let ok = || raw_http(200, "content-type: text/event-stream\r\n", &responses_sse_ok());
+        let sse = |body: String| raw_http(200, "content-type: text/event-stream\r\n", &body);
+        for first in [
+            FakeReply::Raw(String::new()),
+            sse("data: {\"type\":\"response.output_text.delta\",\"delta\":\"{\"}\n\n".to_string()),
+            sse(format!("data: {}\n\n", json!({"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"busy"}}}))),
+            sse(format!("data: {}\n\n", json!({"type":"error","code":"rate_limit_exceeded","message":"Please try again in 20ms."}))),
+        ] {
+            let (result, count) = post_against(vec![first, ok()]);
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(count, 2);
+        }
+    }
+
+    #[test]
+    fn permanent_stream_failures_and_quota_are_not_retried() {
+        let ok = || raw_http(200, "content-type: text/event-stream\r\n", &responses_sse_ok());
+        for first in [
+            raw_http(200, "content-type: text/event-stream\r\n", &format!("data: {}\n\n", json!({"type":"response.failed","response":{"status":"failed","error":{"code":"context_length_exceeded","message":"server_error rate limit"}}}))),
+            raw_http(429, "", "{\"error\":{\"code\":\"insufficient_quota\"}}"),
+            raw_http(401, "", "{}"),
+        ] {
+            let (result, count) = post_against(vec![first, ok()]);
+            assert!(result.is_err());
+            assert_eq!(count, 1);
+        }
+    }
+
+    #[test]
+    fn session_identity_is_scoped_to_one_job_and_cleared_after_the_call() {
+        let root = std::env::temp_dir().join(format!("llm-session-{}", uuid::Uuid::new_v4()));
+        let requests_dir = root.join("dry-run").join("requests");
+        DRY_RUN_REQUEST_CAPTURE.with(|capture| {
+            *capture.borrow_mut() = Some(DryRunRequestCapture {
+                requests_dir: requests_dir.clone(),
+                call_index: 1,
+                command_name: "test_profile".to_string(),
+                request_index: 0,
+            });
+        });
+        // Capture aborts before any socket is opened, so the official host is safe here.
+        let input = |base: &str| json!({"profile":{"profileId":"p","provider":"OpenAiCompatible","baseUrl":base,"model":"m"},"text":"x"});
+        let mut index = 0;
+        let mut send = |job: &str, base: &str| {
+            assert!(run_llm_gateway(&root, job, "extract_group", &input(base), Some("synthetic")).is_err());
+            assert!(CALL_SESSION.with(|slot| slot.borrow().is_none()));
+            index += 1;
+            let bytes = fs::read(requests_dir.join(format!("request-000001-{index:02}.bin"))).unwrap();
+            serde_json::from_slice::<Value>(&bytes).unwrap()["prompt_cache_key"].clone()
+        };
+        let official = "https://api.openai.com/v1";
+        let a = send("job-a", official);
+        assert_eq!(a.as_str().map(str::len), Some(36), "{a}");
+        assert!(!a.as_str().unwrap().contains("job"));
+        assert_eq!(a, send("job-a", official));
+        assert_ne!(a, send("job-b", official));
+        assert!(send("job-a", "https://api.openai.com.example.com/v1").is_null());
+        DRY_RUN_REQUEST_CAPTURE.with(|capture| *capture.borrow_mut() = None);
+        assert!(session_key(&json!({}), "").is_none());
+        let profile = json!({"profileId":"p","model":"m"});
+        let _job = CallSessionGuard::enter(&root, "job-a", "repair_authoring_step");
+        let repair = session_key(&profile, "account-1");
+        assert_eq!(repair, session_key(&profile, "account-1"));
+        assert_ne!(repair, session_key(&profile, "account-2"));
+        {
+            let _inner = CallSessionGuard::enter(&root, "job-b", "repair_authoring_step");
+            assert_ne!(repair, session_key(&profile, "account-1"));
+        }
+        assert_eq!(repair, session_key(&profile, "account-1"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn usage_of_a_retried_attempt_still_counts_towards_the_job() {
+        let failed = json!({"type":"response.failed","response":{"status":"failed","error":{"code":"server_error"},"usage":{"input_tokens":100,"output_tokens":0,"total_tokens":100}}});
+        let (base, _requests) = fake_llm_server(vec![
+            raw_http(200, "content-type: text/event-stream\r\n", &format!("data: {failed}\n\n")),
+            raw_http(200, "content-type: text/event-stream\r\n", &responses_sse_ok()),
+        ]);
+        let root = std::env::temp_dir().join(format!("llm-retried-usage-{}", uuid::Uuid::new_v4()));
+        let input = json!({"profile":{"profileId":"p","provider":"OpenAiCompatible","protocol":"responses","baseUrl":base,"model":"m","timeoutMs":8000},"text":"x"});
+        let _ = run_llm_gateway(&root, "job-r", "extract_group", &input, Some("synthetic"));
+        assert_eq!(read_llm_token_usage_total(&root, "job-r").unwrap().total_tokens(), 113);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_cancelled_job_is_not_retried() {
+        let root = std::env::temp_dir().join(format!("llm-cancel-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        rusqlite::Connection::open(crate::db::db_path(&root))
+            .unwrap()
+            .execute_batch("CREATE TABLE processing_jobs_v2(id TEXT, cancel_requested_at TEXT); INSERT INTO processing_jobs_v2 VALUES('stopped','2026-01-01'),('running',NULL);")
+            .unwrap();
+        for (job, retried) in [("stopped", false), ("running", true)] {
+            let _session = CallSessionGuard::enter(&root, job, "generate_exam_direct");
+            assert_eq!(wait_before_retry(Duration::from_millis(1)), retried);
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn retry_after_is_honoured_up_to_a_minute() {
+        assert_eq!(retry_after_ms_from_header("30"), 30_000);
+        assert_eq!(retry_after_ms_from_header("600"), 60_000);
+        assert_eq!(retry_after_ms_from_error("llm_http_429:{};retry_after_ms=30000"), 30_000);
+        // 等不起就别提前重试：8s 预算等不到 30s，不应再消耗尝试次数。
+        let (result, count) = post_against(vec![raw_http(429, "retry-after: 30\r\n", "{}")]);
+        assert!(result.unwrap_err().contains("llm_http_429"));
+        assert_eq!(count, 1);
+    }
+
     #[test]
     fn responses_configuration_roundtrip_and_oauth_endpoint_guard() {
         let root=std::env::temp_dir().join(format!("dual-protocol-{}",uuid::Uuid::new_v4()));
@@ -6172,6 +6546,8 @@ mod tests {
         Stall(Duration),
         /// 按状态码回一段原样 body。
         Respond(u16, String),
+        /// 原样写回整段 HTTP 报文；空串即不回任何字节直接断开。
+        Raw(String),
     }
 
     /// 每个连接按顺序消费一个 `FakeReply`；收到的请求逐个送进 channel，用来数 POST 次数。
@@ -6189,6 +6565,10 @@ mod tests {
                 let _ = sender.send(request);
                 match reply {
                     FakeReply::Stall(duration) => thread::sleep(duration),
+                    FakeReply::Raw(response) => {
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    }
                     FakeReply::Respond(status, body) => {
                         let response = format!(
                             "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
