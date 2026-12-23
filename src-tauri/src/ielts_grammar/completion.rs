@@ -303,13 +303,10 @@ pub(crate) fn recover_completion_structure_with_blanks(
             !role.contains("answer") && !role.contains("passage")
         })
         .filter(|line| {
-            let lower = line.text.to_ascii_lowercase();
-            !lower.trim().is_empty()
+            let lower = normalize_instruction_text(&line.text).to_ascii_lowercase();
+            !lower.is_empty()
                 && !super::question_number::starts_with_question_heading(&lower)
-                && !lower.contains("complete the ")
-                && !lower.contains("write no more than")
-                && !lower.contains("write one word")
-                && !lower.contains("choose one word")
+                && !has_instruction_sentence(&lower)
         })
         .cloned()
         .collect();
@@ -513,6 +510,21 @@ fn blank_non_space_offset(line: &SemanticLine, blank_x: f64) -> Option<usize> {
             .chars()
             .filter(|ch| !ch.is_whitespace())
             .count()
+    })
+}
+
+/// An instruction phrase that opens the row or one of its sentences. The same
+/// words inside a sentence (`time to complete the course`) are content.
+fn has_instruction_sentence(lower: &str) -> bool {
+    lower.split(". ").any(|sentence| {
+        [
+            "complete the ",
+            "write no more than",
+            "write one word",
+            "choose one word",
+        ]
+        .iter()
+        .any(|phrase| sentence.trim_start().starts_with(phrase))
     })
 }
 
@@ -743,12 +755,14 @@ fn completion_number_marker_spans(text: &str, number: u32) -> Vec<(usize, usize)
                 && !after.is_some_and(|ch| ch.is_ascii_digit())
                 && (start == 0
                     || before.is_some_and(|ch| {
-                        ch.is_whitespace() || matches!(ch, '(' | '[' | '_' | '.' | ':' | '-')
+                        ch.is_whitespace()
+                            || completion_blank_char(ch)
+                            || matches!(ch, '(' | '[' | '（' | ':')
                     }))
                 && after.is_none_or(|ch| {
                     ch.is_whitespace()
                         || completion_blank_char(ch)
-                        || matches!(ch, ')' | ']' | '.' | ':' | '_' | '-')
+                        || matches!(ch, ')' | ']' | '）' | ':' | ',')
                 });
             valid.then_some((start, end))
         })
@@ -786,9 +800,22 @@ fn completion_blank_run_end(text: &str, start: usize) -> Option<usize> {
     let mut cursor = start;
     let mut width = 0usize;
     let mut saw_box = false;
+    let mut previous = None;
+    let mut spaced = false;
     while let Some(ch) = text[cursor..].chars().next() {
         if !completion_blank_char(ch) {
-            break;
+            // `. . . . .` is one blank drawn with spaces between the dots.
+            let resumed = ch == ' '
+                && previous.is_some_and(|previous| {
+                    matches!(previous, '.' | '…' | '_' | '＿')
+                        && text[cursor + 1..].starts_with(previous)
+                });
+            if !resumed {
+                break;
+            }
+            spaced = true;
+            cursor += 1;
+            continue;
         }
         saw_box |= ch == '□';
         // A single Unicode ellipsis glyph represents the same visual blank
@@ -796,93 +823,256 @@ fn completion_blank_run_end(text: &str, start: usize) -> Option<usize> {
         // requiring at least two ordinary punctuation/underscore cells so a
         // lone dash or period cannot become an answer slot.
         width += if matches!(ch, '…' | '⋯') { 3 } else { 1 };
+        previous = Some(ch);
         cursor += ch.len_utf8();
     }
-    (saw_box || width >= 2).then_some(cursor)
+    (saw_box || width >= if spaced { 3 } else { 2 }).then_some(cursor)
 }
 
-fn completion_marker_separator_end(text: &str, start: usize) -> usize {
-    let mut cursor = start;
-    let mut punctuation_seen = false;
+/// Every answer blank drawn in `text`, in reading order.
+fn completion_blank_runs(text: &str) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut cursor = 0usize;
     while let Some(ch) = text[cursor..].chars().next() {
-        if ch.is_whitespace() {
-            cursor += ch.len_utf8();
-        } else if !punctuation_seen
-            && matches!(
-                ch,
-                '.' | ')' | ']' | ':' | '-' | '‐' | '‑' | '–' | '—' | '、'
-            )
-        {
-            // Consume at most one display-number delimiter (`1.`/`1)`/`1:`
-            // or `1 -`) and leave a repeated punctuation run for
-            // completion_blank_run_end.  The previous loop swallowed dotted
-            // and dashed blanks before the slot detector could see them.
-            punctuation_seen = true;
-            cursor += ch.len_utf8();
-        } else {
-            break;
+        if completion_blank_char(ch) {
+            if let Some(end) = completion_blank_run_end(text, cursor) {
+                runs.push((cursor, end));
+                cursor = end;
+                continue;
+            }
         }
+        cursor += ch.len_utf8();
     }
-    cursor
+    runs
 }
 
-/// Return `(start, end, question_number)` spans for expected answer rows.
-/// The number itself is part of the consumed span so that the inline slot
-/// displays the number exactly once.  A number is accepted only when it is
-/// attached to a visible answer blank; this prevents years and other prose
-/// numbers from becoming scoring slots.
-fn completion_slot_marker_spans(text: &str, expected_numbers: &[u32]) -> Vec<(usize, usize, u32)> {
-    if expected_numbers.is_empty() || text.is_empty() {
-        return Vec::new();
-    }
-    let all_markers = expected_numbers
+/// One printed occurrence of an expected number, widened to its brackets.
+#[derive(Clone, Copy)]
+struct NumberToken {
+    number: u32,
+    start: usize,
+    digits_end: usize,
+    end: usize,
+    bracketed: bool,
+}
+
+fn completion_number_tokens(text: &str, expected_numbers: &[u32]) -> Vec<NumberToken> {
+    let mut tokens = expected_numbers
         .iter()
         .flat_map(|number| {
             completion_number_marker_spans(text, *number)
                 .into_iter()
-                .map(move |(start, end)| (start, end, *number))
+                .map(move |(start, digits_end)| {
+                    let before = text[..start].chars().next_back();
+                    let after = text[digits_end..].chars().next();
+                    let (mut start_at, mut end, mut bracketed) = (start, digits_end, false);
+                    if let (Some(open @ ('(' | '[' | '（')), Some(close @ (')' | ']' | '）'))) =
+                        (before, after)
+                    {
+                        start_at -= open.len_utf8();
+                        end += close.len_utf8();
+                        bracketed = true;
+                    }
+                    NumberToken {
+                        number: *number,
+                        start: start_at,
+                        digits_end,
+                        end,
+                        bracketed,
+                    }
+                })
         })
         .collect::<Vec<_>>();
-    let mut markers = Vec::new();
-    for (start, end, number) in all_markers.iter().copied() {
-        let next_marker = all_markers
-            .iter()
-            .filter(|(_, candidate_end, _)| *candidate_end > end)
-            .map(|(candidate_start, _, _)| *candidate_start)
-            .min()
-            .unwrap_or(text.len());
-        let separator_end = completion_marker_separator_end(text, end);
-        let mut blank_end = completion_blank_run_end(text, separator_end);
-        if blank_end.is_none() {
-            let search_end = next_marker.max(separator_end).min(text.len());
-            let mut cursor = separator_end;
-            while cursor < search_end {
-                let Some(ch) = text[cursor..].chars().next() else {
-                    break;
-                };
-                if completion_blank_char(ch) {
-                    if let Some(end) = completion_blank_run_end(text, cursor) {
-                        blank_end = Some(end);
-                        break;
+    tokens.sort_by_key(|token| token.start);
+    tokens
+}
+
+/// `27 ____`, `27. ____`, `(27)____`: only spaces and at most one closing
+/// bracket or delimiter between the number and the blank.
+fn blank_follows_number(text: &str, token: &NumberToken, blank: (usize, usize)) -> bool {
+    if blank.0 < token.digits_end {
+        return false;
+    }
+    let gap = text[token.digits_end..blank.0].trim();
+    let gap = gap
+        .strip_prefix([')', ']', '）'])
+        .map(str::trim_start)
+        .unwrap_or(gap);
+    let mut chars = gap.chars();
+    match chars.next() {
+        None => true,
+        Some(ch) => {
+            chars.next().is_none()
+                && matches!(ch, '.' | ':' | '-' | '‐' | '‑' | '–' | '—' | '、')
+        }
+    }
+}
+
+/// `____ (27)` or `______ 27` at the end of a phrase. A bare number that runs
+/// on into words (`______ 8 years`) is prose.
+fn blank_precedes_number(text: &str, token: &NumberToken, blank: (usize, usize)) -> bool {
+    blank.1 <= token.start
+        && text[blank.1..token.start].trim().is_empty()
+        && (token.bracketed
+            || !text[token.end..]
+                .trim_start()
+                .starts_with(char::is_alphanumeric))
+}
+
+struct PrintedSlot {
+    start: usize,
+    end: usize,
+    number: u32,
+    /// The number token to remove from the text when the blank sits elsewhere.
+    drop_number: Option<(usize, usize)>,
+}
+
+/// Pair each expected number with the blank that belongs to it. Words between
+/// the two are never consumed: the slot goes where the blank is drawn.
+fn completion_printed_slots(text: &str, expected_numbers: &[u32]) -> Vec<PrintedSlot> {
+    if expected_numbers.is_empty() || text.is_empty() {
+        return Vec::new();
+    }
+    let tokens = completion_number_tokens(text, expected_numbers);
+    let blanks = completion_blank_runs(text);
+    let mut used = vec![false; blanks.len()];
+    let mut slots: Vec<PrintedSlot> = Vec::new();
+    let adjacent = |start: usize, end: usize, number: u32| PrintedSlot {
+        start,
+        end,
+        number,
+        drop_number: None,
+    };
+    // A row that opens `____ (27)` prints its numbers after their blanks.
+    let blank_first = blanks.first().is_some_and(|blank| {
+        tokens
+            .first()
+            .is_some_and(|token| blank_precedes_number(text, token, *blank))
+    });
+    for after_pass in [!blank_first, blank_first] {
+        for token in &tokens {
+            if slots.iter().any(|slot| slot.number == token.number) {
+                continue;
+            }
+            let found = (0..blanks.len()).find(|index| {
+                !used[*index]
+                    && if after_pass {
+                        blank_follows_number(text, token, blanks[*index])
+                    } else {
+                        blank_precedes_number(text, token, blanks[*index])
                     }
-                }
-                cursor += ch.len_utf8();
+            });
+            let Some(index) = found else {
+                continue;
+            };
+            used[index] = true;
+            slots.push(if after_pass {
+                adjacent(token.start, blanks[index].1, token.number)
+            } else {
+                adjacent(blanks[index].0, token.end, token.number)
+            });
+        }
+    }
+    for (position, token) in tokens.iter().enumerate() {
+        if slots.iter().any(|slot| slot.number == token.number) {
+            continue;
+        }
+        let next_number = tokens[position + 1..]
+            .iter()
+            .find(|next| next.number != token.number)
+            .map(|next| next.start)
+            .unwrap_or(text.len());
+        let found = (0..blanks.len()).find(|index| {
+            !used[*index] && blanks[*index].0 >= token.end && blanks[*index].1 <= next_number
+        });
+        if let Some(index) = found {
+            used[index] = true;
+            let gap = &text[token.end..blanks[index].0];
+            // Remove the number when it is clearly the question number: it
+            // opens the row, is bracketed, or only symbols separate it from
+            // the blank. Otherwise keep every character of the sentence.
+            let drop = token.bracketed
+                || opens_row(&text[..token.start])
+                || !gap.chars().any(char::is_alphanumeric);
+            let drop_end = if drop {
+                token.end + number_delimiter_len(&text[token.end..])
+            } else {
+                token.end
+            };
+            slots.push(PrintedSlot {
+                start: blanks[index].0,
+                end: blanks[index].1,
+                number: token.number,
+                drop_number: drop.then_some((token.start, drop_end)),
+            });
+        }
+    }
+    // A bracketed number with no drawn blank at all, `(27)`, is the blank.
+    if !completion_control_line(text) {
+        for token in &tokens {
+            if token.bracketed && !slots.iter().any(|slot| slot.number == token.number) {
+                slots.push(adjacent(token.start, token.end, token.number));
             }
         }
-        let Some(blank_end) = blank_end else {
-            continue;
-        };
-        if blank_end <= start || blank_end > next_marker {
-            continue;
-        }
-        markers.push((start, blank_end, number));
     }
-    markers.sort_by_key(|(start, _, _)| *start);
-    let mut seen_numbers = std::collections::BTreeSet::new();
-    markers
+    slots.sort_by_key(|slot| slot.start);
+    slots
+}
+
+fn opens_row(before: &str) -> bool {
+    before
+        .chars()
+        .all(|ch| !ch.is_alphanumeric())
+}
+
+fn number_delimiter_len(after: &str) -> usize {
+    after
+        .chars()
+        .next()
+        .filter(|ch| matches!(ch, '.' | ')' | ':' | '、'))
+        .map_or(0, char::len_utf8)
+}
+
+/// Return `(start, end, question_number)` spans for expected answer rows: the
+/// part of the text each inline slot replaces.
+fn completion_slot_marker_spans(text: &str, expected_numbers: &[u32]) -> Vec<(usize, usize, u32)> {
+    completion_printed_slots(text, expected_numbers)
         .into_iter()
-        .filter(|(_, _, number)| seen_numbers.insert(*number))
+        .map(|slot| (slot.start, slot.end, slot.number))
         .collect()
+}
+
+/// `text[start..end]` without the question numbers that a slot elsewhere on the
+/// row already displays.
+fn completion_text_between(
+    text: &str,
+    start: usize,
+    end: usize,
+    dropped: &[(usize, usize)],
+) -> String {
+    let mut part = String::new();
+    let mut cursor = start;
+    for (from, to) in dropped {
+        if *from >= cursor && *to <= end {
+            part.push_str(&text[cursor..*from]);
+            // Do not leave the space that separated the number behind.
+            cursor = *to;
+            if part.is_empty() || part.ends_with(char::is_whitespace) {
+                cursor = end - text[cursor..end].trim_start().len();
+            }
+        }
+    }
+    part.push_str(&text[cursor..end]);
+    part
+}
+
+fn completion_dropped_numbers(text: &str, expected_numbers: &[u32]) -> Vec<(usize, usize)> {
+    let mut dropped = completion_printed_slots(text, expected_numbers)
+        .into_iter()
+        .filter_map(|slot| slot.drop_number)
+        .collect::<Vec<_>>();
+    dropped.sort_unstable();
+    dropped
 }
 
 /// Combine printed-marker spans with the spans recovered from drawn blanks.
@@ -1564,12 +1754,13 @@ fn completion_slot_paragraph_node(
         return None;
     }
 
+    let dropped = completion_dropped_numbers(body, expected_numbers);
     let paragraph_id = format!("{task_id}-stimulus-{}", line.id);
     let mut children = Vec::new();
     let mut cursor = 0usize;
     for (index, (start, end, number)) in spans.iter().enumerate() {
         if *start > cursor {
-            let text_part = body[cursor..*start].to_string();
+            let text_part = completion_text_between(body, cursor, *start, &dropped);
             if !text_part.trim().is_empty() {
                 children.push(completion_text_node(
                     &format!("{paragraph_id}-text-{index}"),
@@ -1587,7 +1778,7 @@ fn completion_slot_paragraph_node(
         cursor = *end;
     }
     if cursor < body.len() {
-        let text_part = body[cursor..].to_string();
+        let text_part = completion_text_between(body, cursor, body.len(), &dropped);
         if !text_part.trim().is_empty() {
             children.push(completion_text_node(
                 &format!("{paragraph_id}-text-tail"),
@@ -1643,11 +1834,12 @@ fn completion_inline_children(
     if spans.is_empty() {
         return vec![completion_text_node(prefix, text, source_anchor)];
     }
+    let dropped = completion_dropped_numbers(text, expected_numbers);
     let mut children = Vec::new();
     let mut cursor = 0usize;
     for (index, (start, end, number)) in spans.iter().enumerate() {
         if *start > cursor {
-            let part = text[cursor..*start].to_string();
+            let part = completion_text_between(text, cursor, *start, &dropped);
             if !part.trim().is_empty() {
                 children.push(completion_text_node(
                     &format!("{prefix}-text-{index}"),
@@ -1665,7 +1857,7 @@ fn completion_inline_children(
         cursor = *end;
     }
     if cursor < text.len() {
-        let tail = text[cursor..].to_string();
+        let tail = completion_text_between(text, cursor, text.len(), &dropped);
         if !tail.trim().is_empty() {
             children.push(completion_text_node(
                 &format!("{prefix}-text-tail"),
@@ -3478,5 +3670,89 @@ mod tests {
             2,
             "the paper has exactly two choose-N groups: {observed:?}"
         );
+    }
+
+    fn rendered(text: &str, numbers: &[u32]) -> String {
+        completion_inline_children("p", text, &json!({}), numbers, "answer")
+            .iter()
+            .map(|node| match node.get("slotId").and_then(Value::as_str) {
+                Some(slot) => format!("[{slot}]"),
+                None => node["text"].as_str().unwrap().to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_blank_away_from_its_number_keeps_the_words_between() {
+        assert_eq!(
+            rendered("8 The shop opens at ______ daily", &[8]),
+            "The shop opens at [q8] daily"
+        );
+        assert_eq!(rendered("8. The shop opens at ______", &[8]), "The shop opens at [q8]");
+        assert_eq!(rendered("In 8 years the ______ grew", &[8]), "In 8 years the [q8] grew");
+        assert_eq!(rendered("Rent: 9 £______ a week", &[9]), "Rent: £[q9] a week");
+        assert_eq!(rendered("Two 2 ____ bedrooms", &[2]), "Two [q2] bedrooms");
+    }
+
+    #[test]
+    fn blanks_before_numbers_and_bare_bracketed_numbers_get_slots() {
+        assert_eq!(rendered("the ____ (27) of water", &[27]), "the [q27] of water");
+        assert_eq!(rendered("the (27) of water", &[27]), "the [q27] of water");
+        assert_eq!(rendered("(27)____ of water", &[27]), "[q27] of water");
+        assert_eq!(
+            rendered("The ______ (8) and ______ (9) were sold", &[8, 9]),
+            "The [q8] and [q9] were sold"
+        );
+        assert_eq!(rendered("8 ______ and 9 ______", &[8, 9]), "[q8] and [q9]");
+        assert_eq!(rendered("______ (8) ______ (9)", &[8, 9]), "[q8][q9]");
+        assert_eq!(rendered("since 1990 (approx)", &[27]), "since 1990 (approx)");
+    }
+
+    #[test]
+    fn every_blank_glyph_variety_hosts_a_slot() {
+        for blank in [
+            "____",
+            "......",
+            "……",
+            "…………",
+            ". . . . .",
+            "＿＿",
+            "............",
+        ] {
+            for text in [
+                format!("Name 27{blank}"),
+                format!("Name 27 {blank}"),
+                format!("Name (27){blank}"),
+                format!("Name {blank} (27)"),
+                format!("Name {blank} 27"),
+            ] {
+                assert_eq!(rendered(&text, &[27]), "Name [q27]", "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_instruction_sentences_are_removed_from_the_stimulus() {
+        let lines = ["It takes time to complete the course", "Complete the notes below", "1 ______"]
+            .iter()
+            .enumerate()
+            .map(|(order, text)| SemanticLine {
+                id: format!("l{order}"),
+                text: text.to_string(),
+                source_anchor: json!({}),
+                page_index: 0,
+                order,
+                role: String::new(),
+                bbox: None,
+            })
+            .collect::<Vec<_>>();
+        let structure =
+            recover_completion_structure(&TaskTypeV2::NoteCompletion, &lines, &[], &[1]);
+        let context = structure
+            .context_lines
+            .iter()
+            .map(|line| line.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(context, vec!["l0"]);
     }
 }
