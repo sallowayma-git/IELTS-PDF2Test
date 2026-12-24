@@ -34,21 +34,34 @@ use uuid::Uuid;
 
 /// Minimum number of passing checks per dimension (current baseline).
 const FLOORS: &[(&str, usize)] = &[
-    ("pipeline", 40),
-    ("group_found", 53),
-    ("task_type", 51),
-    ("question_count", 53),
-    ("option_labels", 17),
-    ("answers", 40),
-    ("question_text", 129),
-    ("passage_text", 59),
-    ("passage_clean", 19),
-    ("noise_free", 0),
-    ("key_not_leaked", 6),
-    ("no_spurious_groups", 38),
+    ("answers", 248),
+    ("group_found", 67),
+    ("key_not_leaked", 38),
+    ("no_spurious_groups", 42),
+    ("noise_free", 1),
+    ("option_labels", 27),
+    ("passage_clean", 35),
+    ("passage_text", 64),
+    ("pipeline", 42),
+    ("question_count", 67),
+    ("question_text", 168),
+    ("task_type", 67),
 ];
 
-const HOLDOUT_FLOORS: &[(&str, usize)] = &[];
+const HOLDOUT_FLOORS: &[(&str, usize)] = &[
+    ("answers", 270),
+    ("group_found", 56),
+    ("key_not_leaked", 24),
+    ("no_spurious_groups", 25),
+    ("noise_free", 4),
+    ("option_labels", 27),
+    ("passage_clean", 22),
+    ("passage_text", 54),
+    ("pipeline", 25),
+    ("question_count", 56),
+    ("question_text", 302),
+    ("task_type", 56),
+];
 
 #[derive(Deserialize)]
 struct Manifest {
