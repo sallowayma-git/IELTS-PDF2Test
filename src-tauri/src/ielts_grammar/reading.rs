@@ -374,7 +374,11 @@ fn paragraph_prefix(text: &str) -> Option<(String, String)> {
             if !matches!(label, 'A'..='Z') {
                 return None;
             }
-            let separator = chars.next()?;
+            // `A段 When ...` in Chinese handouts.
+            let separator = match chars.next()? {
+                '段' => chars.next()?,
+                other => other,
+            };
             if !separator.is_ascii_whitespace() && !matches!(separator, '.' | ')' | ':') {
                 return None;
             }

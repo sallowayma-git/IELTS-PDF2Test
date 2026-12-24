@@ -23,6 +23,38 @@ pub(crate) fn infer_instruction_signature(
     kind_hint: Option<&str>,
     evidence_anchors: Vec<Value>,
 ) -> SignatureResult {
+    infer_instruction_signature_with_structure(text, expression, kind_hint, None, evidence_anchors)
+}
+
+pub(crate) fn declares_option_alphabet(text: &str) -> bool {
+    let folded = text.chars().map(fold_width).collect::<String>();
+    infer_option_alphabet(&instruction_cue_text(&folded)).is_some()
+}
+
+/// Layout evidence outranks wording only where the two cannot both be true:
+/// every item has its own options, a roman heading list serves paragraphs, or a
+/// "short answer" group is really printed with gaps.
+pub(crate) fn structure_overrides(wording: &TaskTypeV2, structure: &TaskTypeV2) -> bool {
+    match structure {
+        TaskTypeV2::SingleChoice => !matches!(
+            wording,
+            TaskTypeV2::SingleChoice
+                | TaskTypeV2::MultipleChoice
+                | TaskTypeV2::TrueFalseNotGiven
+                | TaskTypeV2::YesNoNotGiven
+        ),
+        TaskTypeV2::MatchingHeadings => !matches!(wording, TaskTypeV2::MatchingHeadings),
+        structure => *wording == TaskTypeV2::ShortAnswer && is_completion_task(structure),
+    }
+}
+
+pub(crate) fn infer_instruction_signature_with_structure(
+    text: &str,
+    expression: &QuestionNumberExpressionV2,
+    kind_hint: Option<&str>,
+    structure: Option<TaskTypeV2>,
+    evidence_anchors: Vec<Value>,
+) -> SignatureResult {
     let normalized_text = normalize_instruction_text(text);
     // Cue matching reads a derived view in which compact instruction phrases
     // (`Completetheformbelow`) are re-spaced; `normalized_text` keeps the source.
@@ -41,16 +73,26 @@ pub(crate) fn infer_instruction_signature(
     let chinese_type = cue_type.is_none().then(|| chinese_task_hint(&folded)).flatten();
     let asks_for_answers = lower.contains("answer the questions")
         || lower.contains("answer the following questions");
-    let task_type = cue_type
+    let worded = cue_type.clone().or(chinese_type.clone());
+    let from_structure = structure.filter(|structure| {
+        worded
+            .as_ref()
+            .is_none_or(|wording| structure_overrides(wording, structure))
+            && !(asks_for_answers && *structure == TaskTypeV2::ShortAnswer)
+    });
+    let task_type = from_structure
         .clone()
-        .or(chinese_type.clone())
+        .or(worded)
         .or_else(|| task_type_from_kind_hint(kind_hint))
         .unwrap_or(TaskTypeV2::ShortAnswer);
-    let unrecognised = cue_type.is_none()
+    let unrecognised = from_structure.is_none()
+        && cue_type.is_none()
         && chinese_type.is_none()
         && task_type == TaskTypeV2::ShortAnswer
         && !asks_for_answers;
     let selection_cardinality = selection_cardinality(&lower);
+    // The structure decided: the wording's own claim no longer competes.
+    let cue_type = from_structure.clone().or(cue_type);
     let option_alphabet = infer_option_alphabet(&lower).or_else(|| infer_option_alphabet(&whole));
     let word_limit = parse_word_limit(&lower).or_else(|| parse_word_limit(&whole));
     let allow_option_reuse = parse_reuse_policy(&whole, &task_type);
@@ -100,6 +142,10 @@ pub(crate) fn infer_instruction_signature(
     // Below the quality gate's 0.7 so a guess is visible (non-blocking).
     if unrecognised || chinese_type.is_some() {
         confidence = confidence.min(0.5);
+    }
+    if from_structure.is_some() {
+        warnings.push("instruction_signature_inferred_from_structure".to_string());
+        confidence = confidence.min(0.65);
     }
     let evidence_anchors = evidence_anchors
         .into_iter()
@@ -635,6 +681,7 @@ fn infer_option_alphabet(lower: &str) -> Option<String> {
         if lower.contains(&compact)
             || lower.contains(&format!("{} to {}", start, end))
             || lower.contains(&format!("{}–{}", start, end))
+            || lower.contains(&format!("{}—{}", start, end))
         {
             return Some(format!(
                 "{}-{}",

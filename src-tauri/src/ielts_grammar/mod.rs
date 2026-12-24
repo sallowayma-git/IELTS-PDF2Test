@@ -12,6 +12,7 @@ mod completion;
 mod diagram;
 mod evidence;
 pub(crate) mod instruction_signature;
+pub(crate) mod structure;
 pub(crate) mod instruction_zone;
 pub(crate) mod issue_codes;
 // Listening part boundaries (SECTION/PART 1–4).
@@ -53,7 +54,7 @@ use evidence::{anchor_from_value, source_anchor_from_job};
 pub(crate) use instruction_signature::{
     classify_instruction_task_type, option_reuse_for_instruction, task_type_from_kind_hint,
 };
-use instruction_signature::{infer_instruction_signature, is_completion_task, task_type_label};
+use instruction_signature::{infer_instruction_signature_with_structure, is_completion_task, task_type_label};
 use instruction_zone::{
     collect_instruction_zone, normalize_instruction_text, semantic_lines_from_v1_document,
     semantic_lines_from_v2_shadow, SemanticLine,
@@ -294,10 +295,19 @@ pub(crate) fn build_authoring_v2_shadow_for_modality(
             zone.text.clone()
         };
         let kind_hint = candidate.get("kindHint").and_then(Value::as_str);
-        let mut signature_result = infer_instruction_signature(
+        let structure = structure::infer_structured_task_type(
+            &group_lines
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>(),
+            &expected_numbers,
+            instruction_signature::declares_option_alphabet(&zone_text),
+        );
+        let mut signature_result = infer_instruction_signature_with_structure(
             &zone_text,
             &expression,
             kind_hint,
+            structure,
             valid_anchors(&zone.source_anchors),
         );
         let task_type = signature_result.signature.task_type.clone();
@@ -2673,6 +2683,7 @@ fn strip_html(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::instruction_signature::infer_instruction_signature;
     use super::*;
     use chrono::Utc;
 

@@ -42,12 +42,56 @@ pub(crate) fn detect_option_bank(
         .filter(|run| run.options.len() >= 2)
         // A truncated list ([A, B] of a declared A-D) is not a complete bank.
         .find(|run| run_matches_alphabet(run, option_alphabet))
-        .or_else(|| declared_sequence_run(lines, option_alphabet));
+        .or_else(|| declared_sequence_run(lines, option_alphabet))
+        .or_else(|| flattened_roman_run(lines));
     run.map(|run| OptionBankCandidate {
         title: explicit_title,
         run,
         allow_reuse: allow_reuse.unwrap_or(false),
         scope: "task".to_string(),
+    })
+}
+
+/// A heading list flattened onto one line (`Headings i. x ii. y iii. z`).
+fn flattened_roman_run(lines: &[SemanticLine]) -> Option<OptionRun> {
+    const ROMAN: [&str; 14] = [
+        "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv",
+    ];
+    lines.iter().find_map(|line| {
+        let words = line.text.split_whitespace().collect::<Vec<_>>();
+        let mut marks: Vec<usize> = Vec::new();
+        for label in ROMAN {
+            let from = marks.last().map_or(0, |mark| mark + 2);
+            let Some(found) = (from..words.len())
+                .find(|index| words[*index].trim_end_matches(['.', ')']) == label)
+            else {
+                break;
+            };
+            marks.push(found);
+        }
+        // Three or more, at the start or after a short title.
+        if marks.len() < 3 || marks[0] > 3 {
+            return None;
+        }
+        let options = marks
+            .iter()
+            .enumerate()
+            .map(|(index, mark)| {
+                let end = marks.get(index + 1).copied().unwrap_or(words.len());
+                let text = words.get(mark + 1..end)?.join(" ");
+                (!text.is_empty()).then(|| OptionItemCandidate {
+                    label: ROMAN[index].to_string(),
+                    text,
+                    line_id: line.id.clone(),
+                    source_anchor: line.source_anchor.clone(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(OptionRun {
+            source_anchors: options.iter().map(|o| o.source_anchor.clone()).collect(),
+            options,
+            incomplete: false,
+        })
     })
 }
 

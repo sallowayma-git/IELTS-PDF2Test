@@ -18,6 +18,14 @@ pub(crate) fn detect_question_anchors(
     let mut anchors = Vec::new();
     for (line_index, line) in lines.iter().enumerate() {
         let text = normalize_instruction_text(&line.text);
+        // `（ ）1.`: the answer box precedes the number.
+        let text = super::structure::strip_leading_answer_box(&text).to_string();
+        // `Questions 4 to 8` is not the anchor of question 8.
+        if super::question_number::starts_with_question_heading(&text.to_ascii_lowercase())
+            && parse_leading_question_number(&text).is_none()
+        {
+            continue;
+        }
         let leading = parse_leading_question_number(&text);
         let trailing = parse_trailing_question_number(&text);
         // A table row can print its question number **after** the item text. When
