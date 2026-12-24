@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::{
     env,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[derive(Debug, Clone)]
@@ -27,6 +28,57 @@ impl ResolvedCommand {
         parts.extend(self.args.iter().cloned());
         parts.join(" ")
     }
+}
+
+/// `productName` from tauri.conf.json. Linux deb/rpm/AppImage bundles install
+/// resources into `<prefix>/lib/<productName>/`, a sibling of `<prefix>/bin`.
+const PRODUCT_NAME: &str = "IELTS Author Studio";
+
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Record Tauri's `resource_dir()` at startup, before any resource lookup.
+pub(crate) fn register_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
+/// Directories that may hold bundled resources, most authoritative first.
+/// `exe_path` covers processes that never ran Tauri's setup hook.
+pub(crate) fn resource_base_dirs(
+    registered: Option<&Path>,
+    exe_path: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut bases: Vec<PathBuf> = registered.map(Path::to_path_buf).into_iter().collect();
+    if let Some(exe) = exe_path {
+        if let Some(dir) = exe.parent() {
+            bases.push(dir.to_path_buf());
+            bases.push(dir.join("resources"));
+            bases.push(dir.join("..").join("resources"));
+            // macOS .app: Contents/MacOS/<exe> -> Contents/Resources.
+            bases.push(dir.join("..").join("Resources"));
+            // Linux: usr/bin/<exe> -> usr/lib/<product or binary name>.
+            bases.push(dir.join("..").join("lib").join(PRODUCT_NAME));
+            if let Some(name) = exe.file_name() {
+                bases.push(dir.join("..").join("lib").join(name));
+            }
+        }
+    }
+    bases
+}
+
+pub(crate) fn runtime_resource_base_dirs() -> Vec<PathBuf> {
+    resource_base_dirs(
+        RESOURCE_DIR.get().map(PathBuf::as_path),
+        env::current_exe().ok().as_deref(),
+    )
+}
+
+/// Bundled locations of a `../`-relative resource: Tauri places a `../x`
+/// resource at `<resource_dir>/_up_/x` on every platform.
+fn bundled_sidecar_candidates(bases: &[PathBuf], relative: &str) -> Vec<PathBuf> {
+    bases
+        .iter()
+        .flat_map(|base| [base.join("_up_").join(relative), base.join(relative)])
+        .collect()
 }
 
 fn sidecar_candidates(relative: &str) -> Vec<PathBuf> {
@@ -59,6 +111,10 @@ fn sidecar_candidates(relative: &str) -> Vec<PathBuf> {
             }
         }
     }
+    candidates.extend(bundled_sidecar_candidates(
+        &runtime_resource_base_dirs(),
+        relative,
+    ));
     candidates.push(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
@@ -724,4 +780,32 @@ pub(crate) fn environment_preflight_report() -> Value {
         "checks": checks,
         "generatedAt": Utc::now().to_rfc3339()
     })
+}
+
+#[cfg(test)]
+mod resource_path_tests {
+    use super::*;
+
+    #[test]
+    fn up_relative_sidecars_are_found_in_every_bundle_layout() {
+        let root = env::temp_dir().join(format!("sidecar-layout-{}", uuid::Uuid::new_v4().simple()));
+        let relative = "sidecars/node-validator/validate-reading-source.mjs";
+        for (exe, resources) in [
+            ("app/Contents/MacOS/author", "app/Contents/Resources"),
+            ("usr/bin/author", "usr/lib/IELTS Author Studio"),
+            ("win/author.exe", "win"),
+        ] {
+            let exe = root.join(exe);
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            let file = root.join(resources).join("_up_").join(relative);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, b"x").unwrap();
+            let found = bundled_sidecar_candidates(&resource_base_dirs(None, Some(&exe)), relative)
+                .into_iter()
+                .find(|path| path.exists())
+                .expect("sidecar in bundle layout");
+            assert_eq!(found.canonicalize().unwrap(), file.canonicalize().unwrap());
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

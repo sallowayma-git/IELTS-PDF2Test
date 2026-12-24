@@ -4220,6 +4220,41 @@ fn make_dynamic_numbered_group_candidates(blocks: &[Value]) -> Vec<SplitGroupCan
     candidates
 }
 
+/// How far an instruction sentence wraps over physical lines before the first
+/// numbered item: from an instruction line, each following line continues it
+/// while the previous one stops mid-sentence and the line itself reads as a
+/// continuation (lower-case start, or a legend word such as `FALSE`). Returns 0
+/// without such a wrap.
+fn dynamic_wrapped_instruction_end(blocks: &[Value]) -> usize {
+    let Some(first_item) = blocks
+        .iter()
+        .position(|block| dynamic_leading_question_number(&dynamic_block_text(block)).is_some())
+    else {
+        return 0;
+    };
+    let unfinished = |index: usize| {
+        !dynamic_block_text(&blocks[index])
+            .trim_end()
+            .ends_with(['.', '?', '!', ':'])
+    };
+    let continues = |text: &str| {
+        let first = text.split_whitespace().next().unwrap_or_default();
+        first.starts_with(|ch: char| ch.is_lowercase())
+            || (first.len() > 1 && first.chars().all(|ch| ch.is_ascii_uppercase()))
+    };
+    let mut end = 0;
+    let mut open = false;
+    for index in 0..first_item {
+        let text = dynamic_block_text(&blocks[index]);
+        open = (open && unfinished(index - 1) && continues(&text))
+            || (is_dynamic_instruction_signal(&text) && !is_dynamic_question_heading_text(&text));
+        if open {
+            end = index + 1;
+        }
+    }
+    end
+}
+
 #[derive(Debug, Clone, Copy)]
 struct DynamicGroupHeading {
     index: usize,
@@ -4498,6 +4533,10 @@ pub(crate) fn make_dynamic_split_candidates(
                 defer_mask[raw_index] = true;
             }
         }
+        let wrapped_instruction_end = dynamic_wrapped_instruction_end(raw_included);
+        for deferred in defer_mask.iter_mut().take(wrapped_instruction_end) {
+            *deferred = false;
+        }
         if let Some(umbrella_index) =
             raw_included
                 .iter()
@@ -4602,7 +4641,8 @@ pub(crate) fn make_dynamic_split_candidates(
         let included_count = dynamic_question_block_count_for_group(
             &preliminary_classification.kind,
             &preliminary_blocks,
-        );
+        )
+        .max(dynamic_wrapped_instruction_end(&preliminary_blocks));
         let included = &preliminary_blocks[..included_count.min(preliminary_blocks.len()).max(1)];
         if included_count < preliminary_blocks.len() {
             deferred_passage_blocks.extend(preliminary_blocks[included_count..].iter().cloned());
@@ -9309,6 +9349,24 @@ mod tests {
         ]);
         let ids = split["questionGroupCandidates"][0]["blockIds"].to_string();
         assert!(ids.contains("b5") && ids.contains("b6"), "{split}");
+    }
+
+    #[test]
+    fn wrapped_instruction_lines_stay_with_their_group() {
+        let split = instr_split(&[
+            "questions 1-4",
+            "Do the following statements agree with the",
+            "information given in Reading Passage 1? In",
+            "boxes 1-4 on your answer sheet, write TRUE if",
+            "the statement agrees with the information,",
+            "FALSE if the statement contradicts it, or NOT",
+            "GIVEN if there is no information on this.",
+            "1 City planners once avoided trees that produced edible fruit.",
+            "2 Ingrid Sorel had previously worked as a teacher.",
+        ]);
+        let group = &split["questionGroupCandidates"][0];
+        assert_eq!(group["kindHint"], "true_false_not_given", "{split}");
+        assert!(group["blockIds"].to_string().contains("b6"), "{split}");
     }
 
     #[test]

@@ -70,11 +70,22 @@ fn role_hint_for_text(text: &str) -> Option<&'static str> {
         || has_dynamic_ielts_question_instruction_evidence(text)
     {
         Some("question")
-    } else if lower.contains("reading passage") || lower.starts_with("passage ") {
+    } else if is_passage_marker_line(&lower) {
         Some("passage")
     } else {
         None
     }
+}
+
+/// A passage heading or the `You should spend ... Reading Passage N` preamble.
+/// A wrapped instruction line that merely mentions the passage
+/// (`information given in Reading Passage 1? In`) is not one.
+fn is_passage_marker_line(lower: &str) -> bool {
+    let line = lower.trim_start_matches(['#', ' ']);
+    line.starts_with("reading passage")
+        || line.starts_with("passage ")
+        || (line.contains("reading passage")
+            && (line.contains("you should spend") || line.contains("based on")))
 }
 
 fn looks_like_answer_key_block(text: &str) -> bool {
@@ -521,7 +532,7 @@ fn parse_pdf_with_rust_text_extractor(
                     .or_insert_with(|| json!([]));
                 if let Some(items) = warnings.as_array_mut() {
                     items.push(json!(format!(
-                        "GEOMETRY_PIPELINE_UNAVAILABLE: legacy text-layer fallback used; structure requires review: {}",
+                        "GEOMETRY_PIPELINE_UNAVAILABLE: 版面解析不可用，本次只提取了纯文本，题号、选项、分栏和表格结构可能错乱，请人工核对。legacy text-layer fallback used; structure requires review: {}",
                         geometry_failure
                     )));
                 }
@@ -543,7 +554,7 @@ fn parse_pdf_with_text_layer(
     output_path: &Path,
     mode: &str,
 ) -> CommandResult<Value> {
-    let extracted_pages = pdf_extract::extract_text_by_pages(upload_path)
+    let extracted_pages = crate::pdf_geometry::extract_text_by_pages_guarded(upload_path)
         .map_err(|error| format!("rust_pdf_extract_failed:{}", error))?;
     let mut warnings = Vec::<String>::new();
     let mut block_counter = 1usize;
@@ -567,7 +578,7 @@ fn parse_pdf_with_text_layer(
             .enumerate()
             .map(|(page_index, page_text)| {
                 let page_number = page_index + 1;
-                let mut chunks = semantic_text_chunks(page_text);
+                let mut chunks = semantic_text_chunks(&crate::pdf_geometry::expand_ligatures(page_text));
                 if chunks.is_empty() {
                     warnings.push(format!(
                         "page {} has no extractable text; OCR/manual review required",
@@ -2920,6 +2931,18 @@ mod tests {
         assert!(!looks_like_answer_key_block("14 Paragraph A\n15 Paragraph B"));
         assert!(!looks_like_answer_key_block("8 The ______ rose\n9 A new ....."));
         assert!(looks_like_answer_key_block("1 TRUE\n2 river bank"));
+    }
+
+    #[test]
+    fn wrapped_instruction_mentioning_the_passage_is_not_passage_text() {
+        assert_eq!(role_hint_for_text("information given in Reading Passage 1? In"), None);
+        for text in [
+            "READING PASSAGE 1",
+            "You should spend about 20 minutes on Questions 1-13 which are based on Reading Passage 1 below.",
+            "Questions based on Reading Passage 1 below.",
+        ] {
+            assert_eq!(role_hint_for_text(text), Some("passage"), "{text}");
+        }
     }
 }
 
