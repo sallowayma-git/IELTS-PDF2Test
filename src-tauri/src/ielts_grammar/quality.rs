@@ -388,14 +388,28 @@ fn evaluate_quality_inner(
         .cloned()
         .unwrap_or_default();
     // PDF-derived fidelity evidence cannot be reconstructed from the draft alone.
-    // Retain these advisory findings when save/audio binding refreshes quality;
+    // Retain the advisory findings when save/audio binding refreshes quality;
     // otherwise the import review hints disappear before the author can see them.
     // Compiler and other quality issues must still be regenerated below.
-    let mut issues: Vec<Value> = if cloud_direct {
-        authoring.pointer("/quality/issues").and_then(Value::as_array).into_iter().flatten()
-            .filter(|issue| matches!(issue["code"].as_str(), Some("CLOUD_DIRECT_FIDELITY_LOW" | "CLOUD_DIRECT_LISTENING_FIDELITY_LOW" | "CLOUD_DIRECT_LISTENING_QUESTIONS_MISSING")))
-            .map(|issue| { let mut issue = issue.clone(); issue["severity"] = json!("warning"); issue }).collect()
-    } else { Vec::new() };
+    // Every `CLOUD_DIRECT_*` finding is import-time evidence, whatever the draft's
+    // audit says. They stay advisory so an edit that fixes one cannot leave a
+    // permanent blocker behind (resolutions are carried by the save path).
+    let mut issues: Vec<Value> = authoring
+        .pointer("/quality/issues")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|issue| {
+            issue["code"]
+                .as_str()
+                .is_some_and(|code| code.starts_with("CLOUD_DIRECT_"))
+        })
+        .map(|issue| {
+            let mut issue = issue.clone();
+            issue["severity"] = json!("warning");
+            issue
+        })
+        .collect();
     let mut hard_failures = Vec::new();
     let mut task_scores = BTreeMap::new();
     let mut expected_numbers = BTreeSet::new();
@@ -645,6 +659,10 @@ fn evaluate_quality_inner(
     }
 
     let compiler_probes = evaluate_compiler_probes(authoring);
+    if cloud_direct {
+        append_cloud_direct_compile_hints(authoring, &compiler_probes, &mut issues);
+        append_cloud_direct_missing_questions(authoring, physical_shadow, &mut issues);
+    }
     // Surface section-specific compiler diagnostics directly in the author UI.
     for part in authoring.pointer("/listening/parts").and_then(Value::as_array).into_iter().flatten() {
         let id=part["partId"].as_str().unwrap_or_default();
@@ -734,6 +752,75 @@ fn evaluate_quality_inner(
         report["questionCoverage"] = assessment.as_value();
     }
     report
+}
+
+/// Cloud-direct drafts carry one advisory hint per compiler problem. They are
+/// recomputed from the current draft, so fixed ones disappear.
+fn append_cloud_direct_compile_hints(authoring: &Value, probes: &Value, issues: &mut Vec<Value>) {
+    let listening = authoring["modality"] == "listening";
+    let details = probes
+        .pointer("/v2Runtime/details")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
+    for detail in details {
+        let mut parts = detail.splitn(3, ':');
+        let (Some(code), Some(target), Some(message)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if listening && code == "LISTENING_MEDIA_MISSING" {
+            continue;
+        }
+        issues.push(json!({
+            "issueId": format!("cloud-direct-compile-{code}-{target}"),
+            "code": code,
+            "severity": "warning",
+            "message": message,
+            "targetType": "region",
+            "targetId": target,
+            "sourceAnchors": [],
+            "suggestedActions": ["edit_text"],
+            "details": {"source": "cloud_direct_compile"}
+        }));
+    }
+}
+
+/// Advisory check for questions the source declares but the draft has no slot
+/// for. Needs source page text, so it only runs when a physical shadow exists.
+fn append_cloud_direct_missing_questions(
+    authoring: &Value,
+    physical_shadow: Option<&Value>,
+    issues: &mut Vec<Value>,
+) {
+    let reported = issues.iter().any(|issue| {
+        issue["code"]
+            .as_str()
+            .is_some_and(|code| code.starts_with("CLOUD_DIRECT_") && code.contains("MISSING"))
+    });
+    if reported {
+        return;
+    }
+    let assessment = assess_source_question_coverage(authoring, physical_shadow);
+    let missing = super::source_coverage::missing_declared_questions(
+        &assessment.declarations.join("\n"),
+        &assessment.canonical_question_numbers,
+    );
+    if missing.is_empty() {
+        return;
+    }
+    let mut value = issue(
+        SOURCE_QUESTION_COVERAGE_MISSING,
+        "warning",
+        "原文声明的题号在当前稿中缺失，请对照原卷核对。",
+        "document",
+        "document",
+        Vec::new(),
+        vec!["split_prompt", "edit_text"],
+    );
+    value["details"] = json!({"missingQuestionNumbers": missing});
+    issues.push(value);
 }
 
 fn validate_scoring_semantics(
@@ -3578,12 +3665,19 @@ fn validate_answer_value(
                 .and_then(|value| value.get("maxNumbers"))
                 .and_then(Value::as_u64)
                 .map(|value| value as usize);
+            let and_or = signature
+                .and_then(|value| value.pointer("/wordLimit/wordsAndOrNumber"))
+                .and_then(Value::as_bool)
+                == Some(true);
             let violates = values.iter().any(|value| {
-                let words = value.split_whitespace().count();
-                let numbers = value
-                    .split_whitespace()
-                    .filter(|token| token.chars().all(|ch| ch.is_ascii_digit()))
-                    .count();
+                let (words, numbers) = count_words_and_numbers(value);
+                // A number only falls outside the word count when the limit
+                // allows numbers next to words (`ONE WORD AND/OR A NUMBER`).
+                let words = if max_numbers.is_some() && (and_or || words == 0) {
+                    words
+                } else {
+                    words + numbers
+                };
                 max_words.is_some_and(|limit| words > limit)
                     || max_numbers.is_some_and(|limit| numbers > limit)
             });
@@ -3605,6 +3699,31 @@ fn validate_answer_value(
         }
         _ => {}
     }
+}
+
+/// Words and numeric tokens of an answer; optional `(...)` words do not count.
+fn count_words_and_numbers(value: &str) -> (usize, usize) {
+    let mut depth = 0usize;
+    let required = value
+        .chars()
+        .filter(|ch| match ch {
+            '(' => {
+                depth += 1;
+                false
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect::<String>();
+    let tokens = required.split_whitespace().collect::<Vec<_>>();
+    let numbers = tokens
+        .iter()
+        .filter(|token| token.chars().any(|ch| ch.is_ascii_digit()))
+        .count();
+    (tokens.len() - numbers, numbers)
 }
 
 fn response_option_labels(group: &Value) -> BTreeSet<String> {
@@ -4789,6 +4908,8 @@ fn physical_ignored_reasons(
         })
         .collect::<BTreeMap<_, _>>();
 
+    let repeated = repeated_page_furniture(physical);
+
     for (page_position, page) in physical
         .get("pages")
         .and_then(Value::as_array)
@@ -4921,6 +5042,23 @@ fn physical_ignored_reasons(
                 continue;
             }
 
+            // Running headers and watermarks printed at the same height on three
+            // or more pages, and reseller advertising, are not exam content.
+            if kind == "text"
+                && child_object_count == 0
+                && repeated.contains(&source_text_key(&region_text))
+            {
+                ignored.insert(region_id.to_string(), "repeated_page_furniture".to_string());
+                continue;
+            }
+            if kind == "text"
+                && is_advertisement_text(&region_text)
+                && !declares_question_numbers(&source_text_key(&region_text))
+            {
+                ignored.insert(region_id.to_string(), "advertisement".to_string());
+                continue;
+            }
+
             // 卷标（`【VOL7-T9】`）：整块就是一对书名号夹住的短标签，别无他物。
             // 它印在正文页眉上，所以**不**受封面前置页那三道闸约束——它本来就是
             // 页码/卷号一类的东西，不是题目内容。
@@ -5000,6 +5138,73 @@ fn physical_ignored_reasons(
         }
     }
     ignored
+}
+
+/// Text keys of regions that sit at about the same height on at least three
+/// pages. Anything that reads like an instruction or option legend is excluded.
+fn repeated_page_furniture(physical: &Value) -> BTreeSet<String> {
+    let mut seen = BTreeMap::<String, BTreeMap<i64, BTreeSet<usize>>>::new();
+    for (page_index, page) in physical
+        .get("pages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let lines = page
+            .get("lines")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|line| Some((line.get("id")?.as_str()?, line.get("text")?.as_str()?)))
+            .collect::<BTreeMap<_, _>>();
+        for region in page
+            .get("regions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let text = region
+                .get("childLineIds")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|id| lines.get(id.as_str()?).copied())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let key = source_text_key(&text);
+            let content_like = [
+                "question", "answer", "choose", "write", "complete", "box", "true", "false",
+                "yes", "notgiven",
+            ]
+            .iter()
+            .any(|word| key.contains(word));
+            if content_like || key.chars().filter(|ch| ch.is_alphabetic()).count() < 4 {
+                continue;
+            }
+            let Some(y) = region.pointer("/bbox/y").and_then(Value::as_f64) else {
+                continue;
+            };
+            // 6pt buckets.
+            seen.entry(key)
+                .or_default()
+                .entry((y / 6.0).round() as i64)
+                .or_default()
+                .insert(page_index);
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, rows)| rows.values().any(|pages| pages.len() >= 3))
+        .map(|(key, _)| key)
+        .collect()
+}
+
+fn is_advertisement_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    text.chars().count() <= 120
+        && ["公众号", "微信号", "加微信", "扫码", "qq群", "加qq"]
+            .iter()
+            .any(|marker| lower.contains(marker))
 }
 
 fn significant_physical_nodes(physical: &Value) -> BTreeMap<String, BTreeSet<String>> {
@@ -8129,5 +8334,77 @@ mod tests {
             Some("running_header_or_footer")
         );
         assert!(!ignored.contains_key("body1"), "正文区域不得被忽略");
+    }
+
+    fn word_limit_violated(answer: &str, limit: Value) -> bool {
+        let authoring = json!({
+            "taskGroups": [{
+                "taskId":"task-1",
+                "instructionSignature": {"taskType":"sentence_completion","expectedQuestionNumbers":[1],"wordLimit":limit,"confidence":0.95},
+                "responseGroups": [{"responseGroupId":"r1","slotIds":["q1"]}]
+            }],
+            "answerSlots": {"q1":{"questionNumber":1}},
+            "answerKey": {"q1":{"kind":"text","values":[answer]}}
+        });
+        evaluate_quality(&authoring, None)["hardFailures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str() == Some(ANSWER_WORD_LIMIT_VIOLATION))
+    }
+
+    #[test]
+    fn numbers_and_optional_words_are_counted_apart_from_words() {
+        let and_or = json!({"maxWords":1,"maxNumbers":1,"wordsAndOrNumber":true});
+        assert!(!word_limit_violated("20 miles", and_or.clone()));
+        assert!(!word_limit_violated("(the) library", json!({"maxWords":1})));
+        assert!(word_limit_violated("20 long miles", and_or.clone()));
+        assert!(word_limit_violated("20 30", and_or));
+        assert!(word_limit_violated("20 miles", json!({"maxWords":1})));
+    }
+
+    #[test]
+    fn cloud_direct_findings_survive_refresh_and_compile_hints_are_recomputed() {
+        let authoring = json!({
+            "taskGroups": [], "answerSlots": {}, "answerKey": {},
+            "quality": {"issues": [
+                {"issueId":"a","code":"CLOUD_DIRECT_PAGES_UNCOVERED","severity":"blocking","message":"m"},
+                {"issueId":"cloud-direct-compile-STALE-x","code":"STALE","severity":"warning","message":"m"}
+            ]}
+        });
+        let report = evaluate_quality(&authoring, None);
+        let issues = report["issues"].as_array().unwrap();
+        let kept = issues
+            .iter()
+            .find(|issue| issue["code"] == "CLOUD_DIRECT_PAGES_UNCOVERED")
+            .expect("cloud finding kept");
+        assert_eq!(kept["severity"], "warning");
+        assert!(!issues.iter().any(|issue| issue["code"] == "STALE"));
+
+        let mut direct = authoring.clone();
+        direct["audit"] = json!({"source":"cloud_direct"});
+        let report = evaluate_quality(&direct, None);
+        assert!(report["issues"].as_array().unwrap().iter().any(|issue| {
+            issue["details"]["source"] == "cloud_direct_compile" && issue["severity"] == "warning"
+        }));
+    }
+
+    #[test]
+    fn repeated_page_furniture_and_adverts_are_explained_not_blocking() {
+        let page = |index: usize, body: &str| {
+            let texts = ["IELTS Practice Tests Volume Two", "关注公众号获取更多真题", body];
+            json!({
+                "pageIndex": index, "heightPt": 800.0,
+                "lines": texts.iter().enumerate().map(|(i, t)| json!({"id":format!("p{index}-l{i}"),"text":t})).collect::<Vec<_>>(),
+                "regions": (0..3).map(|i| json!({"id":format!("p{index}-r{i}"),"kind":"text","childLineIds":[format!("p{index}-l{i}")],"bbox":{"x":60.0,"y":200.0 + 100.0 * i as f64,"width":300.0,"height":12.0}})).collect::<Vec<_>>()
+            })
+        };
+        let physical = json!({"schemaVersion":"DocumentIRV2","pages":[
+            page(0, "Tea arrived in Europe."), page(1, "Coffee came later."), page(2, "Cocoa was rare.")
+        ]});
+        let ignored = physical_ignored_reasons(&physical, &BTreeSet::new());
+        assert_eq!(ignored.get("p1-r0").map(String::as_str), Some("repeated_page_furniture"));
+        assert!(ignored.contains_key("p1-r1"));
+        assert!(!ignored.contains_key("p1-r2"));
     }
 }

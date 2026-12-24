@@ -327,6 +327,9 @@ pub(crate) fn dynamic_document_blocks(doc: Option<&Value>) -> Vec<Value> {
                 })
         })
         .collect::<Vec<_>>();
+    // Before sorting: the sort puts answer-role blocks after the rest of their
+    // page, which would move an `Answer Key` heading behind its own rows.
+    crate::ielts_grammar::answer_key::mark_answer_section(&mut blocks);
     blocks.sort_by(dynamic_reading_order_cmp);
     // NOTE: we deliberately KEEP _epic8PageWidth / _epic8PageHeight /
     // _epic8PageRotation / _epic8OriginalOrder on the blocks. The column
@@ -4287,9 +4290,7 @@ pub(crate) fn make_dynamic_split_candidates(
     job: &ImportJob,
     doc: Option<&Value>,
 ) -> Value {
-    let mut blocks = dynamic_document_blocks(doc);
-    crate::ielts_grammar::answer_key::mark_answer_section(&mut blocks);
-    let blocks = blocks
+    let blocks = dynamic_document_blocks(doc)
         .into_iter()
         .filter(|block| !is_dynamic_page_number_block(block))
         .collect::<Vec<_>>();
@@ -8576,8 +8577,7 @@ pub(crate) fn make_dynamic_authoring_ir(
             .unwrap_or_else(|| "medium".to_string()),
         &job.job_id[job.job_id.len().saturating_sub(8)..]
     );
-    let mut blocks = dynamic_document_blocks(doc);
-    crate::ielts_grammar::answer_key::mark_answer_section(&mut blocks);
+    let blocks = dynamic_document_blocks(doc);
     let blocks_by_id = blocks
         .iter()
         .map(|block| (dynamic_block_id(block), block.clone()))

@@ -728,14 +728,15 @@ pub(crate) fn mark_answer_section(blocks: &mut [Value]) {
             if !is_answer_like_block(&text) {
                 break;
             }
-            let first = text.split_whitespace().next().unwrap_or_default();
+            // `5．surveyor`, `1-4 TRUE, …`, or a bare `7` whose answer follows.
             let numbered = !is_subheading_line(&text)
-                && question_number_of(marker_core(first).0.split(['-', '–', '&', '/']).next().unwrap_or_default())
-                    .is_some();
+                && text
+                    .trim_start_matches(['(', 'Q', 'q'])
+                    .starts_with(|ch: char| ch.is_ascii_digit());
             if numbered || awaiting_value || is_closed_answer(&text) {
                 last_strong = end;
             }
-            awaiting_value = numbered && text.split_whitespace().count() == 1;
+            awaiting_value = numbered && text.chars().all(|ch| !ch.is_alphabetic());
             end += 1;
         }
         let section = blocks[start..=last_strong]
@@ -920,6 +921,15 @@ mod tests {
     }
 
     #[test]
+    fn answer_section_keeps_full_width_numbered_rows() {
+        let mut blocks = ["参考答案", "1-4 TRUE, NOT GIVEN, TRUE, FALSE", "5．surveyor", "6．pollination"]
+            .map(|text| json!({"text": text}))
+            .to_vec();
+        mark_answer_section(&mut blocks);
+        assert!(blocks.iter().all(|block| block["roleHint"] == "answer"));
+    }
+
+    #[test]
     fn instructions_mentioning_answers_are_not_an_answer_section() {
         for text in [
             "Write your answers in boxes 1-5 on your answer sheet.",
@@ -975,3 +985,4 @@ mod tests {
         }
     }
 }
+

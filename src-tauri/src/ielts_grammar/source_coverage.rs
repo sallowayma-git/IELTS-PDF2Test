@@ -195,6 +195,18 @@ pub(crate) fn declared_question_blocks(text: &str) -> Vec<Vec<u32>> {
         .collect()
 }
 
+/// Question numbers that "Questions a-b" declarations in `text` name but
+/// `slot_numbers` does not contain.
+pub(crate) fn missing_declared_questions(text: &str, slot_numbers: &[u32]) -> Vec<u32> {
+    declared_question_blocks(text)
+        .into_iter()
+        .flatten()
+        .filter(|number| !slot_numbers.contains(number))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 fn undetermined(canonical_question_numbers: Vec<u32>, reason: &str) -> QuestionCoverageAssessment {
     QuestionCoverageAssessment {
         status: QuestionCoverageStatus::Undetermined,
@@ -436,5 +448,14 @@ mod tests {
             declared_question_blocks("Questions\n1-13\n1 Choose the correct answer."),
             vec![(1..=13).collect::<Vec<_>>()]
         );
+    }
+
+    #[test]
+    fn missing_declared_questions_lists_numbers_without_a_slot() {
+        assert_eq!(
+            missing_declared_questions("Questions 1-3 Complete\nQuestions 4-5", &[1, 3, 4, 5]),
+            vec![2]
+        );
+        assert!(missing_declared_questions("no declarations", &[]).is_empty());
     }
 }
