@@ -63,6 +63,22 @@ const HOLDOUT_FLOORS: &[(&str, usize)] = &[
     ("task_type", 56),
 ];
 
+/// Third set, first scored after the engine work was finished (57/201 answers).
+const BLIND2_FLOORS: &[(&str, usize)] = &[
+    ("answers", 57),
+    ("group_found", 32),
+    ("key_not_leaked", 13),
+    ("no_spurious_groups", 15),
+    ("noise_free", 0),
+    ("option_labels", 9),
+    ("passage_clean", 9),
+    ("passage_text", 26),
+    ("pipeline", 18),
+    ("question_count", 31),
+    ("question_text", 153),
+    ("task_type", 22),
+];
+
 #[derive(Deserialize)]
 struct Manifest {
     cases: Vec<Case>,
@@ -537,6 +553,11 @@ fn rule_engine_recognition_benchmark() {
 #[test]
 fn rule_engine_recognition_holdout() {
     run_set("rule-holdout", HOLDOUT_FLOORS);
+}
+
+#[test]
+fn rule_engine_recognition_blind2() {
+    run_set("rule-blind2", BLIND2_FLOORS);
 }
 
 fn run_set(set: &str, floors: &[(&str, usize)]) {

@@ -1,0 +1,1307 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "file": "b01-tfng-semicolon-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "FALSE",
+    "2": "TRUE",
+    "3": "NOT GIVEN",
+    "4": "TRUE",
+    "5": "FALSE",
+    "6": "NOT GIVEN"
+   },
+   "snippets": [
+    "A bamboo grove must be sown again after each harvest.",
+    "Some kinds of bamboo grow very tall within one season.",
+    "Borax treatment was first tried in South America.",
+    "Insects are drawn to the starch in stems that have not been treated.",
+    "Laminated boards are as kind to the environment as whole poles.",
+    "Permits for bamboo buildings are cheaper than for timber ones."
+   ],
+   "passageSnippets": [
+    "the material because it is light and",
+    "have been slow to follow. In many"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1) FALSE; 2) TRUE; 3) NOT GIVEN; 4) TRUE; 5) FALSE; 6) NOT GIVEN"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b02-headings-grid-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 7,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii",
+      "ix",
+      "x"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "i",
+    "2": "ii",
+    "3": "iii",
+    "4": "iv",
+    "5": "v",
+    "6": "vi",
+    "7": "vii"
+   },
+   "snippets": [
+    "When every town had its own noon",
+    "Agreement between nations",
+    "Telegraph workers on strike"
+   ],
+   "passageSnippets": [
+    "the difference awkward. A printed timetable was",
+    "carry atomic clocks whose signals are accurate"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 i",
+    "2 ii",
+    "3 iii",
+    "4 iv",
+    "5 v",
+    "6 vi",
+    "7 vii"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b03-mcq-lowercase.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 4,
+     "end": 8,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "4": "B",
+    "5": "C",
+    "6": "A",
+    "7": "D",
+    "8": "B"
+   },
+   "snippets": [
+    "Beavers were originally wiped out in Britain partly because",
+    "they destroyed bridges.",
+    "According to the writer, the ponds help beavers to",
+    "feed without leaving the safety of water.",
+    "Measurements taken in storms show that the ponds",
+    "make water move faster.",
+    "What can be done about many complaints from neighbours?",
+    "Trees are replaced every year.",
+    "What do supporters of the animals suggest?",
+    "fencing every stream"
+   ],
+   "passageSnippets": [
+    "of beavers reshapes a small stream within",
+    "allow dams to be removed where damage"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "4 – B",
+    "5 – C",
+    "6 – A",
+    "7 – D",
+    "8 – B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b04-sentences-short.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "short_answer"
+    }
+   ],
+   "answers": {
+    "1": "workshop",
+    "2": "darkness",
+    "3": "music",
+    "4": "paper",
+    "5": "Paris",
+    "6": [
+     "a soldier",
+     "soldier"
+    ],
+    "7": [
+     "six",
+     "6"
+    ]
+   },
+   "snippets": [
+    "Braille's injury happened in a",
+    "The military code was designed to be read in",
+    "The manual of 1829 also dealt with",
+    "when they study mathematics",
+    "In which city did Braille attend school?",
+    "Who had invented the earlier system of dots?",
+    "How many dots make up one of Braille's cells?"
+   ],
+   "passageSnippets": [
+    "had devised a code of raised dots",
+    "now raise and lower tiny pins to"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "Q1: workshop",
+    "Q2: darkness",
+    "Q3: music",
+    "Q4: paper",
+    "Q5: Paris",
+    "Q6: a soldier",
+    "Q7: six / 6"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b05-people-and-summary.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 27,
+     "end": 30,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 31,
+     "end": 34,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "27": "C",
+    "28": "A",
+    "29": "D",
+    "30": "B",
+    "31": "fungus",
+    "32": "sugar",
+    "33": "air",
+    "34": "species"
+   },
+   "snippets": [
+    "Helen Marsh",
+    "Joan Abbott",
+    "used lichens to work out the age of an exposed surface",
+    "showed that variety increased further from a town centre",
+    "organised members of the public to gather data",
+    "suggested that agriculture now matters more than an older pollutant",
+    "A lichen joins two kinds of organism.",
+    "gives protection and stores moisture"
+   ],
+   "passageSnippets": [
+    "take most of their nourishment from the",
+    "recorder Joan Abbott trained hundreds of volunteers"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "27 = C      28 = A      29 = D      30 = B",
+    "31 = fungus      32 = sugar      33 = air      34 = species"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b06-table-notes.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 17,
+     "taskType": "table_completion"
+    },
+    {
+     "start": 18,
+     "end": 21,
+     "taskType": "note_completion"
+    }
+   ],
+   "answers": {
+    "14": "tint",
+    "15": "air",
+    "16": "stone",
+    "17": "road",
+    "18": "temperature",
+    "19": "fuel",
+    "20": "deposit",
+    "21": "rubbish"
+   },
+   "snippets": [
+    "Contaminant or method",
+    "unwanted bits are pushed away by",
+    "green pieces",
+    "cullet needs a lower",
+    "furnaces therefore use less",
+    "cleanest supply comes from",
+    "returned bottles seldom mixed with other"
+   ],
+   "passageSnippets": [
+    "the chief obstacle. A few green fragments",
+    "produce much cleaner material, because bottles are"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14.  tint      15.  air",
+    "16.  stone      17.  road",
+    "18.  temperature      19.  fuel",
+    "20.  deposit      21.  rubbish"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b07-listening-part1.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "form_completion"
+    },
+    {
+     "start": 6,
+     "end": 10,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "Ashworth",
+    "2": "Thursday",
+    "3": "85",
+    "4": "shirt",
+    "5": "library",
+    "6": "bowl",
+    "7": "week",
+    "8": "nails",
+    "9": "kitchen",
+    "10": "Rosa"
+   },
+   "snippets": [
+    "Evening chosen",
+    "Fee per term",
+    "Parking behind the",
+    "The first lesson is about shaping a simple",
+    "Finished work is fired once a",
+    "Students should cut their",
+    "Tea is available in the",
+    "The tutor's first name is"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1  Ashworth",
+    "2  Thursday",
+    "3  85",
+    "4  shirt",
+    "5  library",
+    "6  bowl",
+    "7  week",
+    "8  nails",
+    "9  kitchen",
+    "10  Rosa"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b08-listening-part3.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 21,
+     "end": 25,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 26,
+     "end": 30,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "21": "B",
+    "22": "A",
+    "23": "C",
+    "24": "B",
+    "25": "A",
+    "26": "B",
+    "27": "A",
+    "28": "G",
+    "29": "C",
+    "30": "E"
+   },
+   "snippets": [
+    "Priya chose the wetland site because",
+    "it was close to the campus.",
+    "Tom's main worry about the visit was",
+    "the weather.",
+    "They agree that the water samples",
+    "were too few.",
+    "For the report, Tom will write",
+    "the introduction.",
+    "Their tutor wants the work handed in",
+    "before the holiday.",
+    "very detailed",
+    "well illustrated",
+    "the county survey",
+    "the textbook",
+    "the website",
+    "the journal article",
+    "the leaflet"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "21.B   22.A   23.C   24.B   25.A",
+    "26.B   27.A   28.G   29.C   30.E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b09-reading-full.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 7,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 8,
+     "end": 13,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    },
+    {
+     "start": 20,
+     "end": 23,
+     "taskType": "summary_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    },
+    {
+     "start": 24,
+     "end": 26,
+     "taskType": "diagram_label_completion"
+    },
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 32,
+     "end": 35,
+     "taskType": "yes_no_not_given"
+    },
+    {
+     "start": 36,
+     "end": 40,
+     "taskType": "matching_sentence_endings",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "FALSE",
+    "2": "TRUE",
+    "3": "TRUE",
+    "4": "NOT GIVEN",
+    "5": "TRUE",
+    "6": "NOT GIVEN",
+    "7": "FALSE",
+    "8": "filament",
+    "9": "canes",
+    "10": [
+     "production",
+     "method of production"
+    ],
+    "11": "synthetic",
+    "12": "threads",
+    "13": "body",
+    "14": "F",
+    "15": "C",
+    "16": "D",
+    "17": "A",
+    "18": "E",
+    "19": "B",
+    "20": "B",
+    "21": "C",
+    "22": "D",
+    "23": "F",
+    "24": "fragments",
+    "25": "frames",
+    "26": "rock",
+    "27": "B",
+    "28": "A",
+    "29": "C",
+    "30": "D",
+    "31": "B",
+    "32": "YES",
+    "33": "NO",
+    "34": "NOT GIVEN",
+    "35": "YES",
+    "36": "C",
+    "37": "E",
+    "38": "A",
+    "39": "F",
+    "40": "B"
+   },
+   "snippets": [
+    "Domestic silk moths are able to fly short distances.",
+    "The caterpillars eat the leaves of the mulberry.",
+    "Cocoons are heated so that the filament stays whole.",
+    "The monks in the story were well rewarded.",
+    "Stockings were once an important product made from silk.",
+    "Synthetic fibres are now more expensive than silk.",
+    "Films made from silk are cloudy.",
+    "A cocoon consists of one unbroken",
+    "Silkworm eggs were supposedly hidden in hollow",
+    "The secret concerned the",
+    "Competition came from",
+    "can be made from silk",
+    "These are slowly absorbed by the",
+    "an argument against this kind of work",
+    "how long fragments stay before transfer",
+    "a comparison between the area planted and the area damaged",
+    "a description of what happens to stressed coral",
+    "an attempt to produce more resistant young",
+    "why growth is quicker on artificial structures",
+    "Fragments are suspended on",
+    "predators",
+    "Why do night markets suit hot cities?",
+    "Shopping is more comfortable later.",
+    "A new trader can find out whether a dish is popular",
+    "by reading guidebooks.",
+    "Planners formerly regarded stalls as",
+    "a source of taxes.",
+    "What do some cities now supply?",
+    "police escorts",
+    "The writer warns that fame may",
+    "push out the original sellers.",
+    "The midday heat discourages shoppers in many tropical places.",
+    "Starting a stall requires a large loan.",
+    "Night markets should be free of all regulation.",
+    "Popularity can have a harmful side.",
+    "Cooler pavements",
+    "A folding table and a lamp",
+    "Closing chosen streets",
+    "Appearing in a guidebook",
+    "Early traders",
+    "is now official policy in several places.",
+    "have been forbidden by planners.",
+    "has ended street trading."
+   ],
+   "passageSnippets": [
+    "silk moth can no longer fly. Thousands",
+    "dissolve silk and cast it into clear",
+    "water stays unusually warm, corals expel the",
+    "the work risks distracting governments from cutting",
+    "tropical cities the hottest hours are a",
+    "its own risk. When a market appears"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 FALSE",
+    "2 TRUE",
+    "3 TRUE",
+    "4 NOT GIVEN",
+    "5 TRUE",
+    "6 NOT GIVEN",
+    "7 FALSE",
+    "8 filament",
+    "9 canes",
+    "10 (method of) production",
+    "11 synthetic",
+    "12 threads",
+    "13 body",
+    "14 F",
+    "15 C",
+    "16 D",
+    "17 A",
+    "18 E",
+    "19 B",
+    "20 B",
+    "21 C",
+    "22 D",
+    "23 F",
+    "24 fragments",
+    "25 frames",
+    "26 rock",
+    "27 B",
+    "28 A",
+    "29 C",
+    "30 D",
+    "31 B",
+    "32 YES",
+    "33 NO",
+    "34 NOT GIVEN",
+    "35 YES",
+    "36 C",
+    "37 E",
+    "38 A",
+    "39 F",
+    "40 B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b10-listening-full.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 10,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 11,
+     "end": 15,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 16,
+     "end": 20,
+     "taskType": "plan_map_label_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    },
+    {
+     "start": 21,
+     "end": 22,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 23,
+     "end": 24,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 25,
+     "end": 30,
+     "taskType": "flowchart_completion"
+    },
+    {
+     "start": 31,
+     "end": 40,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "Larch",
+    "2": [
+     "3",
+     "three"
+    ],
+    "3": "Colby",
+    "4": "540",
+    "5": "Friday",
+    "6": "stove",
+    "7": "smoking",
+    "8": "stone",
+    "9": [
+     "7",
+     "seven"
+    ],
+    "10": "Fenwick",
+    "11": "B",
+    "12": "B",
+    "13": "C",
+    "14": "A",
+    "15": "A",
+    "16": "C",
+    "17": "A",
+    "18": "F",
+    "19": "H",
+    "20": "D",
+    "21&22": [
+     "A",
+     "C"
+    ],
+    "23&24": [
+     "D",
+     "E"
+    ],
+    "25": "company",
+    "26": "letter",
+    "27": "interview",
+    "28": "diary",
+    "29": "form",
+    "30": "talk",
+    "31": "leaves",
+    "32": "signals",
+    "33": "lightning",
+    "34": "thermometers",
+    "35": "Australia",
+    "36": "lift",
+    "37": "aerials",
+    "38": "lines",
+    "39": "fuel",
+    "40": "electricity"
+   },
+   "snippets": [
+    "name of cottage",
+    "number of bedrooms",
+    "nearest village",
+    "weekly price in June",
+    "deposit payable by",
+    "heating: a wood",
+    "allowed indoors",
+    "key kept under a",
+    "shop closes at",
+    "owner's surname",
+    "The volunteer scheme began",
+    "after a flood.",
+    "New volunteers must first",
+    "attend a talk.",
+    "The group meets on",
+    "Saturday mornings.",
+    "This year the money will be spent on",
+    "tools.",
+    "The speaker asks listeners to",
+    "wear boots.",
+    "Post office",
+    "Health centre",
+    "Bicycle shop",
+    "Youth hall",
+    "Allotments",
+    "meeting clients",
+    "working outdoors",
+    "a longer induction",
+    "a different season",
+    "Students choose a",
+    "Each week they keep a",
+    "The host signs a",
+    "The earliest kites were probably made from",
+    "In ancient armies kites were used to send",
+    "A famous experiment with a kite investigated",
+    "Scientists once used kites to carry",
+    "The box kite was invented in",
+    "Early aircraft designers studied how kites produce",
+    "During the war kites raised radio",
+    "Modern sport kites have two or four",
+    "Some ships use a large kite to save",
+    "Engineers hope kites will one day generate"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1 Larch",
+    "6 stove",
+    "2 3 / three",
+    "7 smoking",
+    "3 Colby",
+    "8 stone",
+    "4 540",
+    "9 7 / seven",
+    "5 Friday",
+    "10 Fenwick",
+    "11 B",
+    "16 C",
+    "12 B",
+    "17 A",
+    "13 C",
+    "18 F",
+    "14 A",
+    "19 H",
+    "15 A",
+    "20 D",
+    "21 & 22 A, C",
+    "27 interview",
+    "23 & 24 D, E",
+    "28 diary",
+    "25 company",
+    "29 form",
+    "26 letter",
+    "30 talk",
+    "31 leaves",
+    "36 lift",
+    "32 signals",
+    "37 aerials",
+    "33 lightning",
+    "38 lines",
+    "34 thermometers",
+    "39 fuel",
+    "35 Australia",
+    "40 electricity"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b11-chinese-bracket-mcq.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "C",
+    "3": "A",
+    "4": "D",
+    "5": "B"
+   },
+   "snippets": [
+    "What were beavers hunted for?",
+    "their teeth",
+    "What do the animals build dams from?",
+    "sticks and mud",
+    "Who has measured flood effects?",
+    "farmers",
+    "Which group fears for trout?",
+    "farmers",
+    "When may a dam be removed?",
+    "after ten years"
+   ],
+   "passageSnippets": [
+    "of beavers reshapes a small stream within",
+    "allow dams to be removed where damage"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-5　BCADB"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b12-chinese-judge-fill.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 8,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "TRUE",
+    "5": "starch",
+    "6": "borax",
+    "7": "strips",
+    "8": "batch"
+   },
+   "snippets": [
+    "Bamboo belongs to the grass family.",
+    "Bamboo poles are never used as scaffolding.",
+    "Steel collars are the cheapest way of joining poles.",
+    "A nail can easily split a hollow stem.",
+    "inside untreated stems",
+    "solution protects the poles",
+    "Panels are made by gluing",
+    "Designers may need to test each"
+   ],
+   "passageSnippets": [
+    "the material because it is light and",
+    "have been slow to follow. In many"
+   ],
+   "forbidden": [
+    "博文教育 版权所有"
+   ],
+   "keyLines": [
+    "判断：1. T　2. F　3. NG　4. T",
+    "填空：5. starch　6. borax　7. strips　8. batch"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "b13-chinese-headings-info.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 17,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi"
+     ]
+    },
+    {
+     "start": 18,
+     "end": 20,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "14": "ii",
+    "15": "i",
+    "16": "iii",
+    "17": "iv",
+    "18": "F",
+    "19": "E",
+    "20": "B"
+   },
+   "snippets": [
+    "What goes wrong in hot water",
+    "A new law for divers",
+    "The price of cement",
+    "a worry that governments may be distracted",
+    "breeding from heat survivors",
+    "freedom from snails"
+   ],
+   "passageSnippets": [
+    "collect broken fragments and hang them on",
+    "the work risks distracting governments from cutting"
+   ],
+   "forbidden": [
+    "新航线学习中心",
+    "内部讲义"
+   ],
+   "keyLines": [
+    "14—17：ii　i　iii　iv",
+    "18—20：F　E　B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d01-reading-tfng-gaps.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 6,
+     "end": 8,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "TRUE",
+    "5": "FALSE",
+    "6": "recipe",
+    "7": "traffic",
+    "8": "rents"
+   },
+   "snippets": [
+    "Night markets let customers avoid the worst of the heat.",
+    "Most stallholders start with considerable savings.",
+    "Gas rings are inspected every month.",
+    "Some city authorities collect waste from the markets.",
+    "Guidebook publicity always helps the earliest traders.",
+    "A lamp and a gas ring help a trader test a",
+    "Planners used to say stalls blocked",
+    "Popular markets see higher"
+   ],
+   "passageSnippets": [
+    "begin with very little money. A folding",
+    "its own risk. When a market appears"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. TRUE",
+    "2. FALSE",
+    "3. NOT GIVEN",
+    "4. TRUE",
+    "5. FALSE",
+    "6. recipe",
+    "7. traffic",
+    "8. rents"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d02-multiselect.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 9,
+     "end": 10,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 11,
+     "end": 13,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "9&10": [
+     "A",
+     "C"
+    ],
+    "11&12&13": [
+     "A",
+     "C",
+     "F"
+    ]
+   },
+   "snippets": [
+    "The moths rely on humans to be fed.",
+    "The insects live wild in most countries.",
+    "a tax on imported cloth",
+    "the dyeing of silk",
+    "Which TWO statements about silk moths",
+    "Which THREE of these are mentioned"
+   ],
+   "passageSnippets": [
+    "spins a cocoon from one continuous filament.",
+    "dissolve silk and cast it into clear"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "9 & 10 A, C",
+    "11, 12 & 13 A, C, F"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d03-listening-form-mcq.docx",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "form_completion"
+    },
+    {
+     "start": 7,
+     "end": 10,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "Okafor",
+    "2": "118",
+    "3": "Cedar",
+    "4": "chef",
+    "5": [
+     "two",
+     "2"
+    ],
+    "6": "Wednesday",
+    "7": "B",
+    "8": "C",
+    "9": "B",
+    "10": "A"
+   },
+   "snippets": [
+    "Preferred day",
+    "Last check-up",
+    "House number",
+    "The caller's main problem is",
+    "a broken filling.",
+    "The clinic is opposite the",
+    "bank.",
+    "The first visit will cost",
+    "nothing.",
+    "He should bring",
+    "a list of medicines."
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1  Okafor",
+    "2  118",
+    "3  Cedar",
+    "4  chef",
+    "5  two / 2",
+    "6  Wednesday",
+    "7  B",
+    "8  C",
+    "9  B",
+    "10  A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d04-headings-mcq.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii"
+     ]
+    },
+    {
+     "start": 6,
+     "end": 7,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "i",
+    "2": "ii",
+    "3": "iii",
+    "4": "iv",
+    "5": "v",
+    "6": "B",
+    "7": "D"
+   },
+   "snippets": [
+    "An energy-saving ingredient",
+    "The history of the bottle",
+    "Machines that wash labels",
+    "Cullet is",
+    "broken glass ready for reuse.",
+    "A stone in a bottle wall may cause it to",
+    "weigh less."
+   ],
+   "passageSnippets": [
+    "the chief obstacle. A few green fragments",
+    "produce much cleaner material, because bottles are"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 i",
+    "2 ii",
+    "3 iii",
+    "4 iv",
+    "5 v",
+    "6 B",
+    "7 D"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d05-listening-notes-choose.docx",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 31,
+     "end": 37,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 38,
+     "end": 40,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "31": "pools",
+    "32": "fish",
+    "33": "salt",
+    "34": "desert",
+    "35": "protests",
+    "36": "lamps",
+    "37": "roads",
+    "38&39&40": [
+     "A",
+     "C",
+     "E"
+    ]
+   },
+   "snippets": [
+    "first collected where sea water dried in shallow",
+    "used to preserve meat and",
+    "some workers were paid partly in",
+    "trade routes crossed the",
+    "a tax on salt led to public",
+    "mines were lit by oil",
+    "today much is spread on icy",
+    "Sea salt is far healthier than mined salt.",
+    "Children need more than adults.",
+    "Which THREE health points"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "31. pools",
+    "32. fish",
+    "33. salt",
+    "34. desert",
+    "35. protests",
+    "36. lamps",
+    "37. roads",
+    "38–40. A / C / E (any order)"
+   ],
+   "splitPassages": false
+  }
+ ]
+}
