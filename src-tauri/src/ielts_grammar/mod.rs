@@ -352,6 +352,15 @@ pub(crate) fn build_authoring_v2_shadow_for_modality(
                     &group_lines,
                     &task_source_anchors,
                 )
+            })
+            .or_else(|| {
+                map_letter_bank(
+                    &task_id,
+                    &task_type,
+                    signature_result.signature.option_alphabet.as_deref(),
+                    &zone_text,
+                    &task_source_anchors,
+                )
             });
         if let Some(bank) = option_bank_value.as_mut() {
             bank["allowReuse"] = json!(allow_option_reuse);
@@ -1798,6 +1807,49 @@ fn fixed_response_option_bank(
         bank["title"] = json!(title);
     }
     Some(bank)
+}
+
+/// Map and plan labelling answers with the letters printed on the figure, so
+/// the range declared in the instruction (`the correct letter, A-H`) is the
+/// whole choice set; there is no worded list to recover.
+fn map_letter_bank(
+    task_id: &str,
+    task_type: &TaskTypeV2,
+    option_alphabet: Option<&str>,
+    instruction_text: &str,
+    anchors: &[Value],
+) -> Option<Value> {
+    if !matches!(
+        task_type,
+        TaskTypeV2::DiagramLabelCompletion | TaskTypeV2::PlanMapLabelCompletion
+    ) || !instruction_text.to_ascii_lowercase().contains("letter")
+    {
+        return None;
+    }
+    let anchor = anchors.first().cloned().unwrap_or_else(empty_anchor);
+    let options = option_run::expected_option_labels(option_alphabet)?
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| {
+            json!({
+                "optionId": format!("{task_id}-letter-option-{}", index + 1),
+                "label": label,
+                "content": [text_node(
+                    &format!("{task_id}-letter-option-text-{}", index + 1),
+                    &label,
+                    Some(anchor.clone()),
+                )],
+                "sourceAnchors": [anchor]
+            })
+        })
+        .collect::<Vec<_>>();
+    Some(json!({
+        "optionBankId": format!("{task_id}-option-bank"),
+        "scope": "task_group",
+        "options": options,
+        "allowReuse": false,
+        "sourceAnchors": anchors
+    }))
 }
 
 fn enrich_fixed_options_from_source_lines(
@@ -3345,6 +3397,28 @@ mod tests {
             Some(&json!(true))
         );
         assert!(group.pointer("/responseGroups/0/options").is_none());
+    }
+
+    #[test]
+    fn map_labelling_gets_the_declared_letters_as_its_choices() {
+        let bank = map_letter_bank(
+            "group-1",
+            &TaskTypeV2::PlanMapLabelCompletion,
+            Some("A-H"),
+            "Label the map below. Write the correct letter, A-H.",
+            &[],
+        )
+        .unwrap();
+        assert_eq!(bank["options"].as_array().map(Vec::len), Some(8));
+        assert_eq!(bank["options"][7]["label"], json!("H"));
+        assert!(map_letter_bank(
+            "group-1",
+            &TaskTypeV2::DiagramLabelCompletion,
+            None,
+            "Label the diagram. Write ONE WORD.",
+            &[],
+        )
+        .is_none());
     }
 
     #[test]
