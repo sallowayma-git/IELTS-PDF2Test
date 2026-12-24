@@ -4251,7 +4251,9 @@ fn make_dynamic_numbered_group_candidates(blocks: &[Value]) -> Vec<SplitGroupCan
 
 /// How far an instruction sentence wraps over physical lines before the first
 /// numbered item: from an instruction line, each following line continues it
-/// while the previous one stops mid-sentence. Returns 0 without such a wrap.
+/// while the previous one stops mid-sentence and the line itself reads as a
+/// continuation (lower-case start, or a legend word such as `FALSE`). Returns 0
+/// without such a wrap.
 fn dynamic_wrapped_instruction_end(blocks: &[Value]) -> usize {
     let Some(first_item) = blocks
         .iter()
@@ -4264,11 +4266,16 @@ fn dynamic_wrapped_instruction_end(blocks: &[Value]) -> usize {
             .trim_end()
             .ends_with(['.', '?', '!', ':'])
     };
+    let continues = |text: &str| {
+        let first = text.split_whitespace().next().unwrap_or_default();
+        first.starts_with(|ch: char| ch.is_lowercase())
+            || (first.len() > 1 && first.chars().all(|ch| ch.is_ascii_uppercase()))
+    };
     let mut end = 0;
     let mut open = false;
     for index in 0..first_item {
         let text = dynamic_block_text(&blocks[index]);
-        open = (open && unfinished(index - 1))
+        open = (open && unfinished(index - 1) && continues(&text))
             || (is_dynamic_instruction_signal(&text) && !is_dynamic_question_heading_text(&text));
         if open {
             end = index + 1;
