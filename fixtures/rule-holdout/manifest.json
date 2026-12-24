@@ -1,0 +1,1809 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "file": "h01-tfng-abbrev-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 7,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "TRUE",
+    "3": "NOT GIVEN",
+    "4": "FALSE",
+    "5": "TRUE",
+    "6": "FALSE",
+    "7": "NOT GIVEN"
+   },
+   "snippets": [
+    "Graphite was first put to use by people who wanted a new way of marking livestock.",
+    "German craftsmen held their graphite in grooves made in pieces of wood.",
+    "Conté worked for the owners of the English mines before moving to France.",
+    "Adding clay in different amounts had no effect on how hard a lead was.",
+    "Red cedar was chosen partly because it could be sharpened cleanly.",
+    "Yellow paint was first used in order to hide poor-quality wood.",
+    "Pencil sales have risen every year since computers became common."
+   ],
+   "passageSnippets": [
+    "material was soft and dirty to hold,",
+    "the keyboard would finish the pencil have"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. T",
+    "2. T",
+    "3. NG",
+    "4. F",
+    "5. T",
+    "6. F",
+    "7. NG"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h02-ynng-questions-first.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "yes_no_not_given"
+    }
+   ],
+   "answers": {
+    "14": "YES",
+    "15": "NO",
+    "16": "NOT GIVEN",
+    "17": "YES",
+    "18": "NOT GIVEN",
+    "19": "YES"
+   },
+   "snippets": [
+    "Those who announced the end of the printed map spoke too soon.",
+    "A small screen is as good as a large sheet for showing how places relate to one another.",
+    "Emergency crews ought to stop carrying atlases once signal coverage improves.",
+    "Letting buyers choose the centre of their own sheet has helped some publishers to stay in business.",
+    "Custom-centred sheets are too expensive for most walkers.",
+    "Walkers who follow a screen may learn little about the landscape."
+   ],
+   "passageSnippets": [
+    "reported that members who relied on a",
+    "survived did so by printing on tear-resistant"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14 Y    15 N    16 NG",
+    "17 Y    18 NG    19 Y"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h03-mcq-five-options-long.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 27,
+     "end": 29,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    }
+   ],
+   "answers": {
+    "27": "B",
+    "28": "C",
+    "29": "E"
+   },
+   "snippets": [
+    "According to the first paragraph, what have wrist recorders made it possible for researchers to discover about people who live in noisy parts of a city?",
+    "that their sleep may be interrupted even though they remain unaware of it and never actually wake up",
+    "that lorries disturb them less than any other kind of vehicle that passes the window during the night",
+    "What point does the writer make about the findings of the study which made use of health records collected over a period of twelve years?",
+    "They contradicted the measurements of heart rate which had been taken from volunteers wearing recorders.",
+    "They could not be used because too many of the residents had changed address while the study was running.",
+    "Why does the city engineer mentioned in the passage have doubts about building tall barriers along the sides of major roads?",
+    "They make the street look unattractive and are therefore opposed by most of the people who live there.",
+    "They may simply redirect the sound so that it reaches people living higher up in the neighbouring blocks."
+   ],
+   "passageSnippets": [
+    "Whitlock of the Harbour Institute followed two",
+    "Mei Lin Osei prefers to change the"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "Question 27: B",
+    "Question 28: C",
+    "Question 29: E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h04-choose-three-and-two.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 8,
+     "end": 10,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    },
+    {
+     "start": 11,
+     "end": 12,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    }
+   ],
+   "answers": {
+    "8&9&10": [
+     "A",
+     "C",
+     "E"
+    ],
+    "11&12": [
+     "B",
+     "D"
+    ]
+   },
+   "snippets": [
+    "New kinds of salt-tolerant plant became established.",
+    "A new harbour was opened for fishing boats.",
+    "poor drainage caused by hardened soil",
+    "widely differing estimates of stored carbon",
+    "Which THREE of the following outcomes",
+    "Which TWO problems or uncertainties"
+   ],
+   "passageSnippets": [
+    "however, needed constant repair. After a storm",
+    "walk along the new bank and watch"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "8, 9, 10   A, C, E  (IN ANY ORDER)",
+    "11 & 12   B, D  (IN EITHER ORDER)"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h05-headings-xii-example.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 27,
+     "end": 33,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii",
+      "ix",
+      "x",
+      "xi",
+      "xii"
+     ]
+    }
+   ],
+   "answers": {
+    "27": "iv",
+    "28": "vi",
+    "29": "i",
+    "30": "v",
+    "31": "viii",
+    "32": "iii",
+    "33": "vii"
+   },
+   "snippets": [
+    "A summer of rapid change",
+    "How the tide is measured",
+    "A law that protected the banks"
+   ],
+   "passageSnippets": [
+    "however, needed constant repair. After a storm",
+    "walk along the new bank and watch"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "27  iv",
+    "28  vi",
+    "29  i",
+    "30  v",
+    "31  viii",
+    "32  iii",
+    "33  vii"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h06-headings-dotted-footer.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii",
+      "ix"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "iii",
+    "2": "i",
+    "3": "iv",
+    "4": "v",
+    "5": "vi",
+    "6": "ii"
+   },
+   "snippets": [
+    "Thinking with the limbs",
+    "Why octopuses change colour",
+    "A diet of shellfish"
+   ],
+   "passageSnippets": [
+    "the animal's nerve cells are not in",
+    "are hard to test. A researcher who"
+   ],
+   "forbidden": [
+    "Bright Path Test Prep",
+    "do not photocopy"
+   ],
+   "keyLines": [
+    "1. iii      2. i      3. iv",
+    "4. v      5. vi      6. ii"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h07-matching-info-compact.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 5,
+     "end": 9,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "5": "E",
+    "6": "B",
+    "7": "F",
+    "8": "C",
+    "9": "D"
+   },
+   "snippets": [
+    "a health concern that turned buyers away from a natural product",
+    "the insulating material used inside storage buildings",
+    "an object whose original purpose people often fail to recognise",
+    "a distant market where a cargo was profitable despite losses",
+    "a drink that could be produced out of season"
+   ],
+   "passageSnippets": [
+    "were stored in wooden houses with double",
+    "evidence remains. A few brick pits survive"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "5-9  E B F C D"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h08-matching-features-table.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 21,
+     "end": 26,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    }
+   ],
+   "answers": {
+    "21": "A",
+    "22": "B",
+    "23": "C",
+    "24": "D",
+    "25": "E",
+    "26": "B"
+   },
+   "snippets": [
+    "found that people's bodies reacted to traffic although they reported an undisturbed night",
+    "doubted that short-lived physical responses are of much practical importance",
+    "linked long-term exposure to a greater likelihood of needing medical treatment",
+    "recommends a type of road surface in preference to walls beside the road",
+    "suggests an improvement that individual residents can carry out for themselves",
+    "used tests of response speed to compare different neighbourhoods",
+    "Dana Whitlock",
+    "Ravi Menon",
+    "Mei Lin Osei"
+   ],
+   "passageSnippets": [
+    "Whitlock of the Harbour Institute followed two",
+    "Mei Lin Osei prefers to change the"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "21 A      22 B",
+    "23 C      24 D",
+    "25 E      26 B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h09-endings-two-column.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "matching_sentence_endings",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    },
+    {
+     "start": 6,
+     "end": 8,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "D",
+    "2": "A",
+    "3": "F",
+    "4": "B",
+    "5": "H",
+    "6": "B",
+    "7": "A",
+    "8": "C"
+   },
+   "snippets": [
+    "Shepherds in northern England",
+    "The shortage that France experienced",
+    "The method developed by Conté",
+    "The heavy demand for red cedar",
+    "The decision to paint pencils yellow",
+    "led an engineer to look for a substitute recipe.",
+    "was first announced by a German newspaper.",
+    "made pencils much cheaper to manufacture.",
+    "What did early users wrap round graphite?",
+    "leather or wire",
+    "Where did the company show its yellow pencils?",
+    "in Boston",
+    "Why is the pencil still useful to some workers?",
+    "It functions in freezing conditions."
+   ],
+   "passageSnippets": [
+    "material was soft and dirty to hold,",
+    "the keyboard would finish the pencil have"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1-D      2-A      3-F      4-B",
+    "5-H      6-B      7-A      8-C"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h10-short-answer-alternatives.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "short_answer"
+    },
+    {
+     "start": 5,
+     "end": 8,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "soften",
+    "2": [
+     "warehouse",
+     "a warehouse",
+     "warehouse district",
+     "a warehouse district"
+    ],
+    "3": "soot",
+    "4": [
+     "grant",
+     "a grant",
+     "small grant",
+     "a small grant"
+    ],
+    "5": "cheapest",
+    "6": "repaint",
+    "7": "warmth",
+    "8": [
+     "colours",
+     "colors"
+    ]
+   },
+   "snippets": [
+    "What can happen to the covering of a dark roof in hot weather?",
+    "In what kind of district were the trials carried out?",
+    "Apart from dust, what dulls a white surface?",
+    "What do some councils offer to encourage owners?",
+    "Reflective paint may be the",
+    "Owners need to wash or",
+    "In winter a pale roof collects less",
+    "The favoured"
+   ],
+   "passageSnippets": [
+    "with a reflective white layer is perhaps",
+    "now require light colours on new flat"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 soften",
+    "2 (a) warehouse (district)",
+    "3 soot",
+    "4 (a) (small) grant",
+    "5 cheapest",
+    "6 repaint",
+    "7 warmth",
+    "8 colours / colors"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h11-summary-word-bank.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 36,
+     "end": 40,
+     "taskType": "summary_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J"
+     ]
+    }
+   ],
+   "answers": {
+    "36": "B",
+    "37": "E",
+    "38": "C",
+    "39": "D",
+    "40": "G"
+   },
+   "snippets": [
+    "The natural ice trade",
+    "Blocks were cut from ponds",
+    "forestry",
+    "brewers"
+   ],
+   "passageSnippets": [
+    "were stored in wooden houses with double",
+    "evidence remains. A few brick pits survive"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "36 B      37 E      38 C      39 D      40 G"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h12-table-multi-blank.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 8,
+     "taskType": "table_completion"
+    }
+   ],
+   "answers": {
+    "1": "wild",
+    "2": "bacteria",
+    "3": "packets",
+    "4": "slow",
+    "5": "predict",
+    "6": "hour",
+    "7": "sharp",
+    "8": [
+     "mould",
+     "mold"
+    ]
+   },
+   "snippets": [
+    "Two ways of raising bread",
+    "Source of yeast",
+    "dough rises in an",
+    "flour and water colonised by"
+   ],
+   "passageSnippets": [
+    "produce acids that give the loaf its",
+    "among home bakers, who exchanged starters with"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1) wild      2) bacteria",
+    "3) packets      4) slow",
+    "5) predict      6) hour",
+    "7) sharp      8) mould / mold"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h13-notes-nested-bullets.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 7,
+     "taskType": "note_completion"
+    }
+   ],
+   "answers": {
+    "1": "clay",
+    "2": "sheep",
+    "3": "2002",
+    "4": "glasswort",
+    "5": "bass",
+    "6": "machinery",
+    "7": "waves"
+   },
+   "snippets": [
+    "The Orwen estuary scheme",
+    "Old approach",
+    "land protected by banks made of",
+    "plant called",
+    "Difficulties and benefits"
+   ],
+   "passageSnippets": [
+    "however, needed constant repair. After a storm",
+    "walk along the new bank and watch"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 clay",
+    "2 sheep",
+    "3 2002",
+    "4 glasswort",
+    "5 bass",
+    "6 machinery",
+    "7 waves"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h14-flowchart-and-diagram.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 9,
+     "end": 12,
+     "taskType": "flowchart_completion"
+    },
+    {
+     "start": 13,
+     "end": 15,
+     "taskType": "diagram_label_completion"
+    }
+   ],
+   "answers": {
+    "9": "squares",
+    "10": [
+     "ramp",
+     "sloping ramp"
+    ],
+    "11": "double",
+    "12": "dairies",
+    "13": "ramp",
+    "14": "sawdust",
+    "15": "blocks"
+   },
+   "snippets": [
+    "From pond to customer",
+    "The surface of the frozen pond",
+    "Blocks are floated along",
+    "Cross-section of an ice house"
+   ],
+   "passageSnippets": [
+    "were stored in wooden houses with double",
+    "evidence remains. A few brick pits survive"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "9 squares",
+    "10 (sloping) ramp",
+    "11 double",
+    "12 dairies",
+    "13 ramp",
+    "14 sawdust",
+    "15 blocks"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h15-listening-map.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 11,
+     "end": 17,
+     "taskType": "plan_map_label_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I"
+     ]
+    }
+   ],
+   "answers": {
+    "11": "F",
+    "12": "C",
+    "13": "H",
+    "14": "A",
+    "15": "I",
+    "16": "D",
+    "17": "B"
+   },
+   "snippets": [
+    "Millbrook Community Garden",
+    "tool shed",
+    "compost bins",
+    "herb beds",
+    "children's corner",
+    "greenhouse",
+    "seed library",
+    "picnic lawn"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "11 F",
+    "12 C",
+    "13 H",
+    "14 A",
+    "15 I",
+    "16 D",
+    "17 B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h16-listening-full-40q.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "form_completion"
+    },
+    {
+     "start": 7,
+     "end": 10,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 11,
+     "end": 15,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 16,
+     "end": 20,
+     "taskType": "plan_map_label_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    },
+    {
+     "start": 21,
+     "end": 26,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    },
+    {
+     "start": 27,
+     "end": 28,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 29,
+     "end": 30,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 31,
+     "end": 40,
+     "taskType": "note_completion"
+    }
+   ],
+   "answers": {
+    "1": "Pennington",
+    "2": "Orchard",
+    "3": "BR6 4TQ",
+    "4": "nurse",
+    "5": [
+     "swimming",
+     "pool",
+     "the pool"
+    ],
+    "6": "colleague",
+    "7": "35",
+    "8": "photo",
+    "9": "holidays",
+    "10": [
+     "6",
+     "six"
+    ],
+    "11": "B",
+    "12": "C",
+    "13": "A",
+    "14": "C",
+    "15": "B",
+    "16": "D",
+    "17": "G",
+    "18": "A",
+    "19": "H",
+    "20": "B",
+    "21": "A",
+    "22": "C",
+    "23": "G",
+    "24": "D",
+    "25": "E",
+    "26": "B",
+    "27&28": [
+     "A",
+     "C"
+    ],
+    "29&30": [
+     "B",
+     "D"
+    ],
+    "31": "lantern",
+    "32": "fish",
+    "33": "coal",
+    "34": "man",
+    "35": "explode",
+    "36": "bright",
+    "37": "power",
+    "38": "birds",
+    "39": "stars",
+    "40": "midnight"
+   },
+   "snippets": [
+    "Preferred activity",
+    "Heard about us from",
+    "The joining fee is £",
+    "Members should bring a",
+    "Classes are cancelled on public",
+    "Parking costs nothing after",
+    "The museum's new wing was paid for mainly by",
+    "private donors.",
+    "On Fridays the building stays open until",
+    "eight o'clock.",
+    "Visitors with large bags should",
+    "carry them in front.",
+    "The speaker says the café is best known for its",
+    "cakes.",
+    "This month's special display is about",
+    "clock making.",
+    "cloakroom",
+    "lecture theatre",
+    "gift shop",
+    "print room",
+    "lift",
+    "rewrite it completely",
+    "move it to the appendix",
+    "introduction",
+    "literature review",
+    "method",
+    "questionnaire",
+    "results",
+    "conclusion",
+    "People were unwilling to stop.",
+    "The sample was too young.",
+    "the choice of topic",
+    "the honest discussion of limits",
+    "Which TWO difficulties did the students have",
+    "Which TWO things does the tutor praise",
+    "householders hung a",
+    "fuel was often fat from animals or",
+    "gas was first produced by heating",
+    "lamps were lit each evening by a",
+    "some people feared that pipes would",
+    "arc lamps were too",
+    "later bulbs lasted longer and used less",
+    "light at night confuses migrating",
+    "astronomers cannot see faint",
+    "towns now dim lamps after"
+   ],
+   "passageSnippets": [],
+   "forbidden": [
+    "IELTS Listening — Practice Test C",
+    "Turn over"
+   ],
+   "keyLines": [
+    "1 Pennington",
+    "5 swimming / (the) pool",
+    "9 holidays",
+    "2 Orchard",
+    "6 colleague",
+    "10 6 / six",
+    "3 BR6 4TQ",
+    "7 35",
+    "4 nurse",
+    "8 photo",
+    "11 B",
+    "15 B",
+    "19 H",
+    "12 C",
+    "16 D",
+    "20 B",
+    "13 A",
+    "17 G",
+    "14 C",
+    "18 A",
+    "21 A",
+    "24 D",
+    "27 & 28 A, C",
+    "22 C",
+    "25 E",
+    "29 & 30 B, D",
+    "23 G",
+    "26 B",
+    "31 lantern",
+    "35 explode",
+    "39 stars",
+    "32 fish",
+    "36 bright",
+    "40 midnight",
+    "33 coal",
+    "37 power",
+    "34 man",
+    "38 birds"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h17-reading-full-40q.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 7,
+     "end": 13,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    },
+    {
+     "start": 20,
+     "end": 23,
+     "taskType": "summary_completion"
+    },
+    {
+     "start": 24,
+     "end": 26,
+     "taskType": "short_answer"
+    },
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 32,
+     "end": 36,
+     "taskType": "yes_no_not_given"
+    },
+    {
+     "start": 37,
+     "end": 40,
+     "taskType": "matching_sentence_endings",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "TRUE",
+    "5": "TRUE",
+    "6": "FALSE",
+    "7": "sheep",
+    "8": "string",
+    "9": "1795",
+    "10": "clay",
+    "11": "kiln",
+    "12": "cedar",
+    "13": "carpenters",
+    "14": "E",
+    "15": "D",
+    "16": "F",
+    "17": "B",
+    "18": "A",
+    "19": "C",
+    "20": "arms",
+    "21": "orders",
+    "22": "sucker",
+    "23": "solitary",
+    "24": [
+     "crab",
+     "a crab"
+    ],
+    "25": "water",
+    "26": [
+     "filters",
+     "the filters"
+    ],
+    "27": "B",
+    "28": "A",
+    "29": "C",
+    "30": "D",
+    "31": "B",
+    "32": "YES",
+    "33": "NO",
+    "34": "NOT GIVEN",
+    "35": "NO",
+    "36": "NOT GIVEN",
+    "37": "C",
+    "38": "E",
+    "39": "A",
+    "40": "F"
+   },
+   "snippets": [
+    "The graphite found in England was unusually pure.",
+    "Early graphite sticks were clean to hold.",
+    "Conté received a prize from the French government.",
+    "Incense cedar grows in mountains in the west.",
+    "A firm that exhibited in Paris painted its best pencils yellow.",
+    "Marks made by pencil cannot be removed.",
+    "graphite first used for marking",
+    "users wrapped it in sheepskin or",
+    "year of Conté's new mixture:",
+    "powder combined with",
+    "heating took place in a",
+    "American makers liked red",
+    "still used by surveyors and",
+    "an example of behaviour directed at certain people",
+    "the reason young animals receive no instruction",
+    "a precaution taken to avoid bias in research",
+    "evidence that a limb can respond by itself",
+    "a task that gets quicker with practice",
+    "an idea about intelligence that the animal calls into question",
+    "An octopus keeps most of its nerve cells in its",
+    "What is placed inside the jar?",
+    "What do some octopuses squirt at staff?",
+    "What part of a tank might an octopus pull apart?",
+    "What does the writer say about the heat absorbed by dark roofs?",
+    "It affects both the building and the street.",
+    "How is the white coating described?",
+    "as an untested idea",
+    "Why has the benefit been smaller than expected?",
+    "Owners refuse to use it.",
+    "What do modellers say about temperate cities?",
+    "They gain nothing overall.",
+    "When is a grant most effective?",
+    "when it is paid in advance",
+    "White coatings are probably the least costly answer to hot roofs.",
+    "The first supporters of the idea were right about the size of its effect.",
+    "Roof washing should be paid for from public funds.",
+    "There is no disadvantage to pale roofs in cold places.",
+    "White paint will one day replace air conditioning.",
+    "A roof that is dark in summer",
+    "The warehouse trials",
+    "Soot on a white roof",
+    "Some local councils",
+    "increased the cost of heating.",
+    "have banned flat roofs.",
+    "insist on pale colours for new flat roofs."
+   ],
+   "passageSnippets": [
+    "usually begins in the sixteenth century, when",
+    "the keyboard would finish the pencil have",
+    "in a laboratory tank will often learn",
+    "are hard to test. A researcher who",
+    "roof in summer can grow hot enough",
+    "now require light colours on new flat"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "5 TRUE",
+    "9 1795",
+    "13 carpenters",
+    "2 FALSE",
+    "6 FALSE",
+    "10 clay",
+    "3 NOT GIVEN",
+    "7 sheep",
+    "11 kiln",
+    "4 TRUE",
+    "8 string",
+    "12 cedar",
+    "14 E",
+    "18 A",
+    "22 sucker",
+    "26 (the) filters",
+    "15 D",
+    "19 C",
+    "23 solitary",
+    "16 F",
+    "20 arms",
+    "24 (a) crab",
+    "17 B",
+    "21 orders",
+    "25 water",
+    "27 B",
+    "31 B",
+    "35 NO",
+    "39 A",
+    "28 A",
+    "32 YES",
+    "36 NOT GIVEN",
+    "40 F",
+    "29 C",
+    "33 NO",
+    "37 C",
+    "30 D",
+    "34 NOT GIVEN",
+    "38 E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h18-reading-full-split.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 7,
+     "end": 13,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    },
+    {
+     "start": 20,
+     "end": 23,
+     "taskType": "summary_completion"
+    },
+    {
+     "start": 24,
+     "end": 26,
+     "taskType": "short_answer"
+    },
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 32,
+     "end": 36,
+     "taskType": "yes_no_not_given"
+    },
+    {
+     "start": 37,
+     "end": 40,
+     "taskType": "matching_sentence_endings",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "TRUE",
+    "5": "TRUE",
+    "6": "FALSE",
+    "7": "sheep",
+    "8": "string",
+    "9": "1795",
+    "10": "clay",
+    "11": "kiln",
+    "12": "cedar",
+    "13": "carpenters",
+    "14": "E",
+    "15": "D",
+    "16": "F",
+    "17": "B",
+    "18": "A",
+    "19": "C",
+    "20": "arms",
+    "21": "orders",
+    "22": "sucker",
+    "23": "solitary",
+    "24": [
+     "crab",
+     "a crab"
+    ],
+    "25": "water",
+    "26": [
+     "filters",
+     "the filters"
+    ],
+    "27": "B",
+    "28": "A",
+    "29": "C",
+    "30": "D",
+    "31": "B",
+    "32": "YES",
+    "33": "NO",
+    "34": "NOT GIVEN",
+    "35": "NO",
+    "36": "NOT GIVEN",
+    "37": "C",
+    "38": "E",
+    "39": "A",
+    "40": "F"
+   },
+   "snippets": [
+    "The graphite found in England was unusually pure.",
+    "Early graphite sticks were clean to hold.",
+    "Conté received a prize from the French government.",
+    "Incense cedar grows in mountains in the west.",
+    "A firm that exhibited in Paris painted its best pencils yellow.",
+    "Marks made by pencil cannot be removed.",
+    "graphite first used for marking",
+    "users wrapped it in sheepskin or",
+    "year of Conté's new mixture:",
+    "powder combined with",
+    "heating took place in a",
+    "American makers liked red",
+    "still used by surveyors and",
+    "an example of behaviour directed at certain people",
+    "the reason young animals receive no instruction",
+    "a precaution taken to avoid bias in research",
+    "evidence that a limb can respond by itself",
+    "a task that gets quicker with practice",
+    "an idea about intelligence that the animal calls into question",
+    "An octopus keeps most of its nerve cells in its",
+    "What is placed inside the jar?",
+    "What do some octopuses squirt at staff?",
+    "What part of a tank might an octopus pull apart?",
+    "What does the writer say about the heat absorbed by dark roofs?",
+    "It affects both the building and the street.",
+    "How is the white coating described?",
+    "as an untested idea",
+    "Why has the benefit been smaller than expected?",
+    "Owners refuse to use it.",
+    "What do modellers say about temperate cities?",
+    "They gain nothing overall.",
+    "When is a grant most effective?",
+    "when it is paid in advance",
+    "White coatings are probably the least costly answer to hot roofs.",
+    "The first supporters of the idea were right about the size of its effect.",
+    "Roof washing should be paid for from public funds.",
+    "There is no disadvantage to pale roofs in cold places.",
+    "White paint will one day replace air conditioning.",
+    "A roof that is dark in summer",
+    "The warehouse trials",
+    "Soot on a white roof",
+    "Some local councils",
+    "increased the cost of heating.",
+    "have banned flat roofs.",
+    "insist on pale colours for new flat roofs."
+   ],
+   "passageSnippets": [
+    "usually begins in the sixteenth century, when",
+    "the keyboard would finish the pencil have",
+    "in a laboratory tank will often learn",
+    "are hard to test. A researcher who",
+    "roof in summer can grow hot enough",
+    "now require light colours on new flat"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "5 TRUE",
+    "9 1795",
+    "13 carpenters",
+    "2 FALSE",
+    "6 FALSE",
+    "10 clay",
+    "3 NOT GIVEN",
+    "7 sheep",
+    "11 kiln",
+    "4 TRUE",
+    "8 string",
+    "12 cedar",
+    "14 E",
+    "18 A",
+    "22 sucker",
+    "26 (the) filters",
+    "15 D",
+    "19 C",
+    "23 solitary",
+    "16 F",
+    "20 arms",
+    "24 (a) crab",
+    "17 B",
+    "21 orders",
+    "25 water",
+    "27 B",
+    "31 B",
+    "35 NO",
+    "39 A",
+    "28 A",
+    "32 YES",
+    "36 NOT GIVEN",
+    "40 F",
+    "29 C",
+    "33 NO",
+    "37 C",
+    "30 D",
+    "34 NOT GIVEN",
+    "38 E"
+   ],
+   "splitPassages": true
+  },
+  {
+   "file": "h19-chinese-handout.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 6,
+     "end": 8,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "FALSE",
+    "4": "TRUE",
+    "5": "FALSE",
+    "6": "B",
+    "7": "A",
+    "8": "C"
+   },
+   "snippets": [
+    "Wrist recorders can detect disturbance in people who do not wake.",
+    "Whitlock's volunteers were all students at the institute.",
+    "Menon found large differences in reaction times between the two kinds of street.",
+    "Ferrante's team examined records from more than a decade.",
+    "Osei believes that rebuilding a road is cheaper than adding glass.",
+    "How long did Whitlock follow her volunteers?",
+    "a week",
+    "twelve years",
+    "Which remedy does Hale support?",
+    "a porous surface for roads",
+    "night-time road closures",
+    "Where does Osei suggest putting bedrooms?",
+    "near the entrance",
+    "below ground"
+   ],
+   "passageSnippets": [
+    "Whitlock of the Harbour Institute followed two",
+    "Mei Lin Osei prefers to change the"
+   ],
+   "forbidden": [
+    "启航雅思培训中心",
+    "请勿外传"
+   ],
+   "keyLines": [
+    "1．TRUE      2．NOT GIVEN      3．FALSE      4．TRUE",
+    "5．FALSE      6．B      7．A      8．C"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "h20-chinese-matching-summary.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 5,
+     "end": 8,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "1": "A",
+    "2": "B",
+    "3": "C",
+    "4": "D",
+    "5": "wrist",
+    "6": "lorry",
+    "7": [
+     "tyre",
+     "tire"
+    ],
+    "8": "glass"
+   },
+   "snippets": [
+    "Night noise can affect the heart of someone who feels rested.",
+    "How people perform the following day is what counts.",
+    "Living by a main road is associated with a health problem.",
+    "Walls may shift noise to people higher up.",
+    "Dana Whitlock",
+    "Lucia Ferrante",
+    "Researchers can now record sleepers with devices worn on the"
+   ],
+   "passageSnippets": [
+    "Whitlock of the Harbour Institute followed two",
+    "Mei Lin Osei prefers to change the"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1—4：ABCD",
+    "5．wrist　　6．lorry",
+    "7．tyre / tire　　8．glass"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d01-multilevel-autonumber.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "A",
+    "2": "B",
+    "3": "C",
+    "4": "D"
+   },
+   "snippets": [
+    "What is needed to begin a starter?",
+    "a packet of yeast",
+    "a warm oven",
+    "Why do bakers throw some of the starter away?",
+    "to keep it active",
+    "to weaken the acid",
+    "What is one effect of the acids?",
+    "The dough rises in an hour.",
+    "Every batch is identical.",
+    "What does the writer say about health claims?",
+    "They come from factories.",
+    "They are not well supported."
+   ],
+   "passageSnippets": [
+    "produce acids that give the loaf its",
+    "among home bakers, who exchanged starters with"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 A",
+    "3 C",
+    "2 B",
+    "4 D"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d02-tabbed-options.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 17,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 18,
+     "end": 21,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "14": "B",
+    "15": "C",
+    "16": "A",
+    "17": "D",
+    "18": "TRUE",
+    "19": "FALSE",
+    "20": "NOT GIVEN",
+    "21": "TRUE"
+   },
+   "snippets": [
+    "Dark roofs can become hot enough to",
+    "soften",
+    "bend steel",
+    "The trials took place in a district of",
+    "schools",
+    "flats",
+    "A coating loses brightness within",
+    "a month",
+    "one winter",
+    "Grants work best when paid",
+    "in cash",
+    "beforehand",
+    "A white layer is among the cheapest remedies.",
+    "Top floors became warmer during the trials.",
+    "The paint used in the trials was made locally.",
+    "Modellers think most temperate cities benefit."
+   ],
+   "passageSnippets": [
+    "with a reflective white layer is perhaps",
+    "now require light colours on new flat"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14. B 15. C 16. A 17. D",
+    "18. T 19. F 20. NG 21. T"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d03-textbox-lists.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 6,
+     "end": 9,
+     "taskType": "summary_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "E",
+    "2": "A",
+    "3": "C",
+    "4": "D",
+    "5": "B",
+    "6": "B",
+    "7": "D",
+    "8": "A",
+    "9": "E"
+   },
+   "snippets": [
+    "Changes to a house can be cheaper than changes to a street.",
+    "Volunteers' own reports did not match the measurements.",
+    "Years of medical data show a small added risk.",
+    "The road itself can be made quieter.",
+    "Alertness next day matters more than brief reactions.",
+    "Whitlock",
+    "Ferrante",
+    "Osei",
+    "Recorders worn on the",
+    "barriers",
+    "ankle"
+   ],
+   "passageSnippets": [
+    "Whitlock of the Harbour Institute followed two",
+    "Mei Lin Osei prefers to change the"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 E",
+    "2 A",
+    "3 C",
+    "4 D",
+    "5 B",
+    "6 B",
+    "7 D",
+    "8 A",
+    "9 E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d04-sections-two-column.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 6,
+     "end": 9,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "NOT GIVEN",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "FALSE",
+    "6": "valley",
+    "7": "night",
+    "8": "thread",
+    "9": "tear-resistant"
+   },
+   "snippets": [
+    "Some map publishers went out of business.",
+    "Walking clubs have banned the use of telephones.",
+    "Printed atlases are carried by emergency services.",
+    "Signals are always reliable in narrow gorges.",
+    "Custom sheets make up most orders at one company.",
+    "A sheet on a table lets the reader see the whole",
+    "A wrong turn at",
+    "Pupils use a ruler and some",
+    "Survivors now print on"
+   ],
+   "passageSnippets": [
+    "reported that members who relied on a",
+    "survived did so by printing on tear-resistant"
+   ],
+   "forbidden": [
+    "Sunrise Language School",
+    "For classroom use only"
+   ],
+   "keyLines": [
+    "1 TRUE",
+    "4 FALSE",
+    "7 night",
+    "2 NOT GIVEN",
+    "5 FALSE",
+    "8 thread",
+    "3 TRUE",
+    "6 valley",
+    "9 tear-resistant"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d05-chinese-table-flow.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "table_completion"
+    },
+    {
+     "start": 7,
+     "end": 9,
+     "taskType": "flowchart_completion"
+    }
+   ],
+   "answers": {
+    "1": "horse",
+    "2": "ramp",
+    "3": "sawdust",
+    "4": "summers",
+    "5": "Calcutta",
+    "6": "melted",
+    "7": "sewage",
+    "8": "typhoid",
+    "9": "factories"
+   },
+   "snippets": [
+    "cargo sent from Boston to",
+    "scored the pond",
+    "gap between walls filled with",
+    "Pond water becomes polluted by",
+    "Customers turn to ice made in"
+   ],
+   "passageSnippets": [
+    "were stored in wooden houses with double",
+    "evidence remains. A few brick pits survive"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. horse      2. ramp      3. sawdust",
+    "4. summers      5. Calcutta      6. melted",
+    "7. sewage      8. typhoid      9. factories"
+   ],
+   "splitPassages": false
+  }
+ ]
+}
