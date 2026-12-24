@@ -304,22 +304,37 @@ fn legend_task_type(text: &str) -> Option<TaskTypeV2> {
 /// Weak evidence from Chinese prep-material labels, used only when the English
 /// instruction is absent or unrecognised.
 fn chinese_task_hint(text: &str) -> Option<TaskTypeV2> {
+    let any = |labels: &[&str]| labels.iter().any(|label| text.contains(label));
+    let pairing = any(&["匹配", "配对"]);
+    // Most specific first: `段落…配对` before plain pairing, `选择题` and
+    // `填空` last because they also name whole families.
     [
-        (&["判断题"][..], TaskTypeV2::TrueFalseNotGiven),
-        (&["多选题", "多项选择"], TaskTypeV2::MultipleChoice),
-        (&["标题匹配", "小标题"], TaskTypeV2::MatchingHeadings),
-        (&["段落匹配", "信息匹配"], TaskTypeV2::MatchingInformation),
-        (&["人名匹配"], TaskTypeV2::MatchingFeatures),
-        (&["流程图"], TaskTypeV2::FlowchartCompletion),
-        (&["地图题"], TaskTypeV2::PlanMapLabelCompletion),
-        (&["表格题", "表格填空"], TaskTypeV2::TableCompletion),
-        (&["简答题"], TaskTypeV2::ShortAnswer),
-        (&["填空题"], TaskTypeV2::SentenceCompletion),
-        (&["单选题", "选择题"], TaskTypeV2::SingleChoice),
+        (any(&["判断题", "判断正误"]), TaskTypeV2::TrueFalseNotGiven),
+        (any(&["多选题", "多项选择"]), TaskTypeV2::MultipleChoice),
+        (
+            any(&["小标题"]) || (pairing && any(&["标题"])),
+            TaskTypeV2::MatchingHeadings,
+        ),
+        (pairing && any(&["结尾"]), TaskTypeV2::MatchingSentenceEndings),
+        (
+            pairing && any(&["段落", "信息匹配", "信息配对"]),
+            TaskTypeV2::MatchingInformation,
+        ),
+        (any(&["流程图"]), TaskTypeV2::FlowchartCompletion),
+        (any(&["地图题", "地图填", "平面图"]), TaskTypeV2::PlanMapLabelCompletion),
+        (any(&["表格题", "表格填空", "完成下表", "完成表格"]), TaskTypeV2::TableCompletion),
+        (any(&["摘要", "概要填空"]), TaskTypeV2::SummaryCompletion),
+        (any(&["笔记填空", "完成笔记"]), TaskTypeV2::NoteCompletion),
+        (pairing, TaskTypeV2::MatchingFeatures),
+        (any(&["简答题"]), TaskTypeV2::ShortAnswer),
+        (any(&["填空题", "句子填空", "完成句子"]), TaskTypeV2::SentenceCompletion),
+        (
+            any(&["单选题", "单项选择", "选择题", "最佳答案", "个选项中选"]),
+            TaskTypeV2::SingleChoice,
+        ),
     ]
     .into_iter()
-    .find(|(labels, _)| labels.iter().any(|label| text.contains(label)))
-    .map(|(_, task_type)| task_type)
+    .find_map(|(found, task_type)| found.then_some(task_type))
 }
 
 fn words_of(text: &str) -> Vec<&str> {
@@ -1373,6 +1388,23 @@ mod tests {
             ("you do not need all the letters. you may use any letter more than once.", true),
         ] {
             assert_eq!(stated_reuse(text), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn chinese_instruction_families_beyond_the_fixed_labels() {
+        use TaskTypeV2::*;
+        for (text, expected) in [
+            ("第二部分 观点与科学家配对", MatchingFeatures),
+            ("把下面的国家和对应的发明进行匹配", MatchingFeatures),
+            ("请将信息与段落配对", MatchingInformation),
+            ("为每个段落选择合适的标题并配对", MatchingHeadings),
+            ("将句子开头与结尾配对", MatchingSentenceEndings),
+            ("阅读后完成摘要", SummaryCompletion),
+            ("请完成下表", TableCompletion),
+            ("从三个选项中选出正确的一项，选出最佳答案", SingleChoice),
+        ] {
+            assert_eq!(classify_instruction_task_type(text), Some(expected), "{text}");
         }
     }
 }
