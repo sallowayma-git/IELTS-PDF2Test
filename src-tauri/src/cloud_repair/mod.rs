@@ -3997,6 +3997,23 @@ where
 /// 测试用它驱动**虚拟时钟**：每「轮」把钟拨快固定的模型延迟，deadline 判定变成
 /// 虚拟时间上的纯算术——「总时限按包数放宽装不装得下」不再依赖墙钟与机器负载
 /// （真实 sleep 的版本在全量并行时会被挤爆，余量只有约 2 秒）。
+/// 换一个包也不会好的错误：账号、额度、取消、租约。
+fn is_run_fatal_step_error(error: &str) -> bool {
+    [
+        "llm_http_401",
+        "llm_http_402",
+        "llm_http_403",
+        "llm_http_429",
+        "cloud_token_budget",
+        "usage_limit_reached",
+        "chatgpt_",
+        "cancelled",
+        "lease_lost",
+    ]
+    .iter()
+    .any(|marker| error.contains(marker))
+}
+
 fn run_packet_repair_loop_with_clock<F>(
     request: &RepairRunRequest<'_>,
     mut step: F,
@@ -4059,6 +4076,10 @@ where
     let mut incomplete = false;
     // 已经收工的包（按**稳定 id**）。重切之后按 id 过滤，已做完的不会被重新排队。
     let mut done_packets: BTreeSet<String> = BTreeSet::new();
+    // 单个包的请求失败（超时、回复不合法）只废掉那一包；连续两包失败说明通道本身
+    // 不通，不再继续烧请求。
+    let mut unavailable_packets = 0usize;
+    let mut consecutive_unavailable = 0usize;
     let mut repeats: BTreeMap<String, u32> = BTreeMap::new();
     // 以初始包数固定总上限，重切不能增加剩余请求额度，否则编辑循环会越跑越长。
     let global_round_cap = PACKET_MAX_ROUNDS * (queue.len().max(1) as u32);
@@ -4223,8 +4244,10 @@ where
                                 &Value::Null,
                                 &json!({"status":"rejected","errors":[second.clone()]}),
                             );
+                            if is_run_fatal_step_error(&second) {
+                                status = REPAIR_STATUS_UNAVAILABLE;
+                            }
                             last_error = Some(format!("{second};first_rejection={error}"));
-                            status = REPAIR_STATUS_UNAVAILABLE;
                             packet_status = "unavailable";
                             break;
                         }
@@ -4237,8 +4260,10 @@ where
                         &Value::Null,
                         &json!({"status":"unavailable","errors":[error.clone()]}),
                     );
+                    if is_run_fatal_step_error(&error) {
+                        status = REPAIR_STATUS_UNAVAILABLE;
+                    }
                     last_error = Some(error);
-                    status = REPAIR_STATUS_UNAVAILABLE;
                     packet_status = "unavailable";
                     break;
                 }
@@ -4612,9 +4637,25 @@ where
             "scopePages": packet.pointer("/scope/pages").cloned().unwrap_or_else(|| json!([])),
             "estimatedInputTokens": packet_token_estimate(&packet),
         }));
-        if status == REPAIR_STATUS_UNAVAILABLE || stop_all {
+        if packet_status == "unavailable" {
+            unavailable_packets += 1;
+            consecutive_unavailable += 1;
+            done_packets.insert(packet_id.clone());
+        } else {
+            consecutive_unavailable = 0;
+        }
+        if status == REPAIR_STATUS_UNAVAILABLE || stop_all || consecutive_unavailable >= 2 {
             break;
         }
+    }
+
+    // 一包都没跑成 ⇒ 整次不可用；只坏了一部分 ⇒ 其余结果有效，但要让用户知道没核完。
+    if unavailable_packets > 0 && status == REPAIR_STATUS_COMPLETED && !finished {
+        status = if unavailable_packets >= packet_reports.len() {
+            REPAIR_STATUS_UNAVAILABLE
+        } else {
+            REPAIR_STATUS_NEEDS_ATTENTION
+        };
     }
 
     // 队列跑空之后，终态由**后端**按事实判定，三种情况必须分开：

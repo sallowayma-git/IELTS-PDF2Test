@@ -449,6 +449,47 @@ pub(super) fn normalize_batch(
     if outcomes.is_empty() {
         return Err(first_error.unwrap_or_else(|| "cloud_direct_batch_documents_empty".into()));
     }
+    // 题号核对放在全部归一化之后：两篇共用一页时，邻篇已覆盖的题号不算缺失。
+    // 只看各篇自己的题目页（答案页上的 "Questions …" 可能属于别的篇章）。
+    let question_pages: Vec<BTreeSet<u64>> = outcomes
+        .iter()
+        .zip(&raw_indexes)
+        .map(|(outcome, index)| {
+            let declared: BTreeSet<u64> = raw["documents"][*index]["sourcePages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_u64)
+                .collect();
+            if declared.is_empty() {
+                outcome.source_pages.iter().map(|n| u64::from(*n)).collect()
+            } else {
+                declared
+            }
+        })
+        .collect();
+    let numbers: Vec<_> = outcomes.iter().map(|o| slot_numbers(&o.document)).collect();
+    for (position, outcome) in outcomes.iter_mut().enumerate() {
+        let own = &question_pages[position];
+        let question_texts: Vec<&str> = texts
+            .iter()
+            .filter(|(n, text)| {
+                own.contains(&(*n as u64)) && !text.starts_with("SUPPLEMENTARY ANSWER KEY")
+            })
+            .map(|(_, text)| text.as_str())
+            .collect();
+        let elsewhere = question_pages
+            .iter()
+            .enumerate()
+            .filter(|(other, pages)| *other != position && !pages.is_disjoint(own))
+            .flat_map(|(other, _)| numbers[other].iter().copied())
+            .collect();
+        outcome.warnings.extend(missing_question_warning(
+            &question_texts,
+            &outcome.document,
+            &elsewhere,
+        ));
+    }
     Ok(NormalizedBatch {
         outcomes,
         warnings,
@@ -643,6 +684,7 @@ pub(super) fn finish_batch(
         if !document.compile_issues.is_empty() {
             attach_compile_issues(&mut document.document, &document.compile_issues);
         }
+        surface_warnings(&mut document.document, &document.warnings);
         document.chunked = chunked;
     }
     let mut first = documents.remove(0);

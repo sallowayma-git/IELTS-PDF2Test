@@ -336,17 +336,11 @@ pub(crate) fn plan_at_root(root: &Path, input: PlanInput) -> CommandResult<PlanR
                         &job_dir(root, &job.job_id).join("coarse-review-pages.json"),
                         &json!({"pages":scope}),
                     )?;
-                    use sha2::{Digest, Sha256};
-                    let cache_key = format!(
-                        "{:x}",
-                        Sha256::digest(
-                            format!(
-                                "coarse-v2:{}:{scope:?}:{}",
-                                staged.sha256,
-                                include_str!("../../resources/cloud-direct/mixed/sections.md")
-                            )
-                            .as_bytes()
-                        )
+                    let cache_key = coarse_cache_key(
+                        &staged.sha256,
+                        &scope,
+                        profile,
+                        &crate::llm_profiles::find_profile(root, profile).unwrap_or_default(),
                     );
                     let cache = root
                         .join("cache/mixed-subjects")
@@ -441,6 +435,27 @@ pub(crate) fn plan_at_root(root: &Path, input: PlanInput) -> CommandResult<PlanR
         }
     }
     Ok(result)
+}
+
+/// A cached classification is only the answer of the model that produced it.
+fn coarse_cache_key(sha256: &str, scope: &[u32], profile_id: &str, profile: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let identity = serde_json::json!([
+        profile_id,
+        profile["model"],
+        profile["baseUrl"],
+        profile["protocol"]
+    ]);
+    format!(
+        "{:x}",
+        Sha256::digest(
+            format!(
+                "coarse-v3:{sha256}:{scope:?}:{identity}:{}",
+                include_str!("../../resources/cloud-direct/mixed/sections.md")
+            )
+            .as_bytes()
+        )
+    )
 }
 
 fn section_pdf(
@@ -1050,6 +1065,20 @@ mod tests {
         assert!(writing_evidence.contains("WRITING TASK 1"));
         assert!(!writing_evidence.contains("READING PASSAGE 1"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn coarse_classification_cache_key_depends_on_model_profile_and_endpoint() {
+        let base = serde_json::json!({"model":"a","baseUrl":"https://one/v1"});
+        let key = |id: &str, profile: &Value| coarse_cache_key("sha", &[1, 2], id, profile);
+        let original = key("p", &base);
+        assert_eq!(original, key("p", &base));
+        assert_ne!(original, key("q", &base));
+        for (field, value) in [("model", "b"), ("baseUrl", "https://two/v1")] {
+            let mut changed = base.clone();
+            changed[field] = value.into();
+            assert_ne!(original, key("p", &changed));
+        }
     }
 
     #[test]

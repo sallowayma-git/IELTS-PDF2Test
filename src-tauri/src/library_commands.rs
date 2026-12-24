@@ -23,10 +23,19 @@ use std::path::Path;
 pub(crate) fn get_library_item_processing_core(root: &Path, item_id: &str) -> CommandResult<Value> {
     crate::util::validate_path_segment("item_id", item_id)?;
     let conn = crate::library::repository::open_library_connection(root)?;
-    serde_json::to_value(crate::processing::queue::get_job_by_library_item(
+    let mut state = serde_json::to_value(crate::processing::queue::get_job_by_library_item(
         &conn, item_id,
     )?)
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    // 有上一版快照时，工作区提供「恢复重新识别前的版本」。
+    if state.is_object() {
+        state["hasPreviousRecognition"] = serde_json::Value::Bool(
+            crate::util::job_dir(root, item_id)
+                .join(crate::cloud_direct::DIRECT_PREVIOUS_FILE)
+                .exists(),
+        );
+    }
+    Ok(state)
 }
 
 /// Refresh a single library row while retaining the existing four-source merge contract.

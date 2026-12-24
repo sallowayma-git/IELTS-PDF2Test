@@ -75,6 +75,7 @@ The following rules describe EACH entry's document body:
    | summary completion with a word list (A–L) | ONE matching group | dragdrop / host = paragraph containing the answer_slot | optionBank with the word list |
    | short_answer | ONE text_entry group, prompt = one paragraph per question | text / prompt | none |
    | diagram_label_completion | ONE text_entry group, prompt = one paragraph per label | text / prompt | none |
+   | plan_map_label_completion (label a plan or map) | ONE group, prompt = one paragraph per label; matching + optionBank when the answers are letters, otherwise text_entry | dragdrop or text / prompt | optionBank with the printed letters, if any |
 
 5. answerSlots — one per question, key = "q<number>":
    { "slotId":"q7", "questionNumber":7, "displayLabel":"7", "hostType":..., "hostNodeId":..., "interaction":..., "participation":"scoring", "confidence":0.0–1.0, "constraints":{...} (optional) }
