@@ -2033,7 +2033,8 @@ fn extend_two_column_gutter(
     let crosses = |row: &[CharWithOrigin], x: f32| {
         row.iter()
             .filter(|c| !c.ch.is_whitespace())
-            .any(|c| c.x <= x && x <= c.glyph_right.unwrap_or(c.x + 4.0))
+            // Ink within 5pt: a word space in a full-width line is not a gutter.
+            .any(|c| c.x <= x + 5.0 && x - 5.0 <= c.glyph_right.unwrap_or(c.x + 4.0))
     };
     let proven = |x: f32| {
         let support = rows
@@ -2568,46 +2569,6 @@ fn build_lines_within_column_refined(
     result
 }
 
-/// Leading list marker of a line: a question number (`14`, `(14)`, `14.`) or
-/// an option letter A-H, followed by a space.
-fn leading_list_marker(text: &str) -> Option<(bool, u32)> {
-    let first = text.split_whitespace().next()?;
-    if first.len() == text.trim().len() {
-        return None;
-    }
-    let token = first
-        .trim_start_matches('(')
-        .trim_end_matches(['.', ')', '、']);
-    if (1..=2).contains(&token.len()) && token.chars().all(|c| c.is_ascii_digit()) {
-        return token.parse().ok().map(|value| (true, value));
-    }
-    match token.as_bytes() {
-        [letter @ b'A'..=b'H'] => Some((false, u32::from(*letter))),
-        _ => None,
-    }
-}
-
-/// Lines that open a list item. A marker alone is not enough ("A farmer",
-/// "20 miles"): a nearby line at the same left edge must carry the previous or
-/// next marker in sequence.
-fn sequential_marker_breaks(lines: &[(String, [f32; 4])]) -> Vec<bool> {
-    let markers = lines
-        .iter()
-        .map(|(text, bbox)| leading_list_marker(text).map(|marker| (marker, bbox[0])))
-        .collect::<Vec<_>>();
-    (0..markers.len())
-        .map(|index| {
-            let Some(((numeric, value), left)) = markers[index] else {
-                return false;
-            };
-            let window = index.saturating_sub(6)..(index + 7).min(markers.len());
-            markers[window].iter().flatten().any(|((kind, other), x)| {
-                *kind == numeric && other.abs_diff(value) == 1 && (x - left).abs() <= 6.0
-            })
-        })
-        .collect()
-}
-
 /// Merge consecutive lines into paragraph-ish blocks when the vertical gap
 /// between them is small (≤ 1.5× the previous line's height). Each emitted
 /// block carries the union bbox of its constituent lines.
@@ -2706,9 +2667,8 @@ fn group_lines_into_blocks_with_short_tails(
         }
     }
 
-    let marker_breaks = sequential_marker_breaks(lines);
     let mut groups: Vec<GroupStats> = Vec::new();
-    for (line_index, (text, bbox)) in lines.iter().enumerate() {
+    for (text, bbox) in lines {
         let trimmed = text.trim();
         if trimmed.is_empty() {
             continue;
@@ -2747,7 +2707,6 @@ fn group_lines_into_blocks_with_short_tails(
                     && ((merge_short_tails && aligned_short_line)
                         || (center_delta <= center_tol && width_delta <= width_tol))
                     && !looks_like_hard_line_break(trimmed)
-                    && !marker_breaks[line_index]
                     && !prev.text.trim_end().ends_with(':')
             }
             None => false,
@@ -5570,33 +5529,6 @@ mod generated_pdf_tests {
         assert!(joined.contains("cities - especially ports - grew"), "{joined}");
         assert!(joined.contains("inter-national"), "{joined}");
         assert!(joined.contains("short- and long-term"), "{joined}");
-    }
-
-    #[test]
-    fn sequential_markers_split_lines_without_splitting_prose() {
-        let content = [
-            "Choose the correct answer for each question",
-            "14 the first statement about farming",
-            "15 the second statement about trade",
-            "A a rise in the price of grain",
-            "B a fall in the number of workers",
-        ]
-        .iter()
-        .enumerate()
-        .map(|(i, text)| text_at(60.0, 700.0 - i as f32 * 14.0, text))
-        .collect::<String>()
-            + &text_at(60.0, 100.0, "End");
-        let Some(ir) = parse(&[(content, 0)]) else {
-            return;
-        };
-        assert_eq!(page_texts(&ir)[0].len(), 6, "{:?}", page_texts(&ir));
-
-        let prose = text_at(60.0, 700.0, "The distance between the two villages was about")
-            + &text_at(60.0, 687.0, "20 miles and the road was often closed to any")
-            + &text_at(60.0, 674.0, "A farmer travelling there needed an entire day")
-            + &text_at(60.0, 100.0, "End");
-        let ir = parse(&[(prose, 0)]).unwrap();
-        assert_eq!(page_texts(&ir)[0].len(), 2, "{:?}", page_texts(&ir));
     }
 
     #[test]
