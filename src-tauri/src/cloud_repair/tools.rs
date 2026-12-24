@@ -455,8 +455,11 @@ pub(crate) struct EvidenceSourceContext {
 /// 引文比对前的规范化。**白名单**，不做模糊匹配：连续空白合并为一个空格、
 /// 弯引号/撇号统一成直引号、各种连字符/破折号统一成 `-`、忽略大小写。
 ///
-/// 刻意**不做**的：忽略标点、去掉连字符断行残留、音似/形似容错——那会把
-/// 「引文确实在原文里」滑成「引文跟原文差不多」，编造就又有了生存空间。
+/// 排版连字（ﬁ ﬂ 等）展开成字母、软连字符去掉——它们是同一段文字的不同编码。
+/// 行尾断词另在 [`source_contains_quote`] 里处理。
+///
+/// 刻意**不做**的：忽略标点、音似/形似容错——那会把「引文确实在原文里」滑成
+/// 「引文跟原文差不多」，编造就又有了生存空间。
 fn normalize_quote_text(value: &str) -> String {
     let unified: String = value
         .chars()
@@ -469,10 +472,31 @@ fn normalize_quote_text(value: &str) -> String {
         })
         .collect();
     unified
+        .replace('\u{FB00}', "ff")
+        .replace('\u{FB01}', "fi")
+        .replace('\u{FB02}', "fl")
+        .replace('\u{FB03}', "ffi")
+        .replace('\u{FB04}', "ffl")
+        .replace('\u{00AD}', "")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
+}
+
+/// 原文是否逐字含有规范化后的引文。行尾连字符（`environ-\nment`）是排版断词，
+/// 模型读到的是整词；但 `well-\nknown` 的连字符是词本身的，所以两种读法都认。
+fn source_contains_quote(text: &str, needle: &str) -> bool {
+    if normalize_quote_text(text).contains(needle) {
+        return true;
+    }
+    let text = text.replace("\r\n", "\n");
+    [
+            text.replace("-\n", "").replace("\u{2010}\n", ""),
+            text.replace("-\n", "-").replace("\u{2010}\n", "-"),
+        ]
+        .iter()
+        .any(|joined| normalize_quote_text(joined).contains(needle))
 }
 
 /// 一页文本层「薄到等于没有」的阈值（规范化后的字符数）。
@@ -512,7 +536,7 @@ fn quote_pages(pages: &BTreeMap<u32, String>, needle: &str) -> Vec<u32> {
     }
     let found: Vec<u32> = pages
         .iter()
-        .filter(|(_, text)| normalize_quote_text(text).contains(needle))
+        .filter(|(_, text)| source_contains_quote(text, needle))
         .map(|(page, _)| *page)
         .collect();
     if !found.is_empty() {
@@ -522,8 +546,7 @@ fn quote_pages(pages: &BTreeMap<u32, String>, needle: &str) -> Vec<u32> {
     let mut previous: Option<(&u32, &String)> = None;
     for (page, text) in pages {
         if let Some((previous_page, previous_text)) = previous {
-            let joined = normalize_quote_text(&format!("{previous_text}\n{text}"));
-            if joined.contains(needle) {
+            if source_contains_quote(&format!("{previous_text}\n{text}"), needle) {
                 spans.push(*previous_page);
                 spans.push(*page);
             }
@@ -594,8 +617,7 @@ pub(crate) fn verify_evidence_quotes(
         match &context.text {
             EvidenceSourceText::Unavailable => unverifiable.push(index),
             EvidenceSourceText::Whole(text) => {
-                let haystack = normalize_quote_text(text);
-                if !haystack.contains(&needle) {
+                if !source_contains_quote(text, &needle) {
                     problems.push(format!("CLOUD_EDIT_EVIDENCE_QUOTE_NOT_IN_SOURCE:{index}"));
                 }
             }
@@ -2016,6 +2038,26 @@ mod cloud_repair_write_entry_tests {
             "跨页引文必须靠相邻页拼接找到：{problems:?}"
         );
         assert!(unverifiable.is_empty());
+    }
+
+    #[test]
+    fn a_true_quote_survives_line_end_hyphenation_and_ligatures() {
+        let pages = EvidenceSourceText::Paged {
+            pages: BTreeMap::from([(
+                1u32,
+                "The environ-\nment was \u{FB01}rst studied by a well-\nknown team.".to_string(),
+            )]),
+            existing_pages: BTreeSet::from([1]),
+        };
+        let quote = |text: &str| json!({"sourceFileId":"early-approaches-pdf","pageIndex":1,"quote":text});
+        let evidence = vec![
+            quote("The environment was first studied"),
+            quote("a well-known team"),
+            quote("The environment was never studied"),
+        ];
+        let (problems, _) =
+            verify_evidence_quotes(&evidence, &context_with(pages, "early-approaches-pdf", &[]));
+        assert_eq!(problems, ["CLOUD_EDIT_EVIDENCE_QUOTE_NOT_IN_SOURCE:2"]);
     }
 
     #[test]

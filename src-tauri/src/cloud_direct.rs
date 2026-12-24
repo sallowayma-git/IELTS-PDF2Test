@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 
 use crate::job_store::load_job;
 use crate::llm_gateway::run_llm_gateway;
+use sha2::{Digest, Sha256};
 use crate::llm_profiles::{find_profile, load_llm_api_key};
 use crate::reading_source_v2::CompilerIssueV2;
 use crate::schema::ielts_authoring_v2::IELTS_AUTHORING_IR_V2_SCHEMA_VERSION;
@@ -308,17 +309,30 @@ pub(crate) fn run_exam_direct(
                 raw = repaired;
                 match normalize_with_images(root, &raw, &identity, Some(&question_images)) {
                     Ok(next) => {
-                        document = next;
-                        compile_issues = direct_structural_issues(&document);
+                        let next_issues = direct_structural_issues(&next);
+                        // 与多篇修复同一条标准：题位不得变少、编译问题不得变多。
+                        if slot_count(&next) >= slot_count(&document)
+                            && next_issues.len() <= compile_issues.len()
+                        {
+                            document = next;
+                            compile_issues = next_issues;
+                        } else {
+                            evidence_warnings.push("cloud_direct_repair_not_better".to_string());
+                        }
                     }
                     Err(error) => {
                         // 修复回合的产物无法归一化：保留上一份（结构可用的那一份）。
+                        let mut warnings = vec![format!("cloud_direct_repair_unusable:{error}")];
+                        warnings.extend(evidence_warnings);
+                        warnings.extend(document_warnings(&document));
+                        attach_compile_issues(&mut document, &compile_issues);
+                        surface_warnings(&mut document, &warnings);
                         return Ok(DirectExamOutcome {
                             document,
                             calls,
                             chunked,
                             compile_issues,
-                            warnings: vec![format!("cloud_direct_repair_unusable:{error}")],
+                            warnings,
                             fidelity: None,
                             additional_documents: Vec::new(),
                             source_pages: Vec::new(),
@@ -329,7 +343,10 @@ pub(crate) fn run_exam_direct(
             Err(error) => {
                 // 修复调用失败：保留首次产物并如实标注（编辑器里可见）。
                 let mut warnings = vec![format!("cloud_direct_repair_failed:{error}")];
+                warnings.extend(evidence_warnings);
                 warnings.extend(document_warnings(&document));
+                attach_compile_issues(&mut document, &compile_issues);
+                surface_warnings(&mut document, &warnings);
                 return Ok(DirectExamOutcome {
                     document,
                     calls,
@@ -364,8 +381,20 @@ pub(crate) fn run_exam_direct(
     let fidelity = if identity.listening {
         listening_fidelity::assess(&mut document, &page_texts, &mut warnings)
     } else {
+        // 听力链在保真度检查里已核对题号；阅读链在这里核对。
+        let question_texts: Vec<_> = page_texts
+            .iter()
+            .filter(|(_, text)| !text.starts_with("SUPPLEMENTARY ANSWER KEY"))
+            .map(|(_, text)| text.as_str())
+            .collect();
+        warnings.extend(missing_question_warning(
+            &question_texts,
+            &document,
+            &Default::default(),
+        ));
         assess_passage_fidelity(&mut document, &page_texts, &mut warnings)
     };
+    surface_warnings(&mut document, &warnings);
     Ok(DirectExamOutcome {
         document,
         calls,
@@ -783,7 +812,7 @@ fn restrict_image_pages(extraction: &Value, start: usize, end: usize) -> Value {
 ///
 /// 只读**原文件自己的**文本层：这是给模型的提示与保真度对照的基准，
 /// 本地识别的任何结论都不参与（证据面纪律，与云端候选链一致）。
-fn pdf_page_text_layers(pdf_path: &std::path::Path) -> Vec<(usize, String)> {
+pub(crate) fn pdf_page_text_layers(pdf_path: &std::path::Path) -> Vec<(usize, String)> {
     let path = pdf_path.to_path_buf();
     let pages = std::panic::catch_unwind(move || pdf_extract::extract_text_by_pages(&path).ok())
         .ok()
@@ -961,7 +990,8 @@ fn make_direct_input(
         // 每页文字层。
         "pageTexts": page_texts,
         // 扫描页渲染图（`pages[].images[]`，由网关注入 data URL）。
-        "pages": if repair.is_some() { json!([]) } else { image_pages.get("pages").cloned().unwrap_or_else(|| json!([])) },
+        // 修复回合同样带图：扫描页没有文字层，去掉图就是盲修，还会打断前缀缓存。
+        "pages": image_pages.get("pages").cloned().unwrap_or_else(|| json!([])),
         "extractionWarnings": image_pages.get("warnings").cloned().unwrap_or_else(|| json!([])),
         "outputContract": {
             "schema": "IeltsAuthoringIRV2-direct",
@@ -1177,30 +1207,35 @@ fn document_warnings(document: &Value) -> Vec<String> {
 
 /// taskType 枚举别名归一枚举（模型可能用驼峰 / 连字符写法）。
 fn normalize_task_type(value: &Value) -> Option<&'static str> {
-    let raw = value
+    // 只比较字母：`flow-chart completion` / `flowChartCompletion` / `flow_chart_completion` 同一写法。
+    let raw: String = value
         .as_str()?
-        .trim()
-        .to_ascii_lowercase()
-        .replace(['-', ' '], "_");
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
     Some(match raw.as_str() {
-        "single_choice" => "single_choice",
-        "multiple_choice" => "multiple_choice",
-        "true_false_not_given" => "true_false_not_given",
-        "yes_no_not_given" => "yes_no_not_given",
-        "matching_information" => "matching_information",
-        "matching_headings" => "matching_headings",
-        "matching_features" => "matching_features",
-        "matching_sentence_endings" => "matching_sentence_endings",
+        "singlechoice" => "single_choice",
+        "multiplechoice" => "multiple_choice",
+        "truefalsenotgiven" | "tfng" => "true_false_not_given",
+        "yesnonotgiven" | "ynng" => "yes_no_not_given",
+        "matchinginformation" | "paragraphmatching" => "matching_information",
+        "matchingheadings" | "matchingheading" | "headingmatching" => "matching_headings",
+        "matchingfeatures" => "matching_features",
+        "matchingsentenceendings" | "sentenceendings" => "matching_sentence_endings",
         "classification" => "classification",
-        "sentence_completion" => "sentence_completion",
-        "summary_completion" => "summary_completion",
-        "note_completion" => "note_completion",
-        "table_completion" => "table_completion",
-        "form_completion" => "form_completion",
-        "flowchart_completion" => "flowchart_completion",
-        "diagram_label_completion" => "diagram_label_completion",
-        "plan_map_label_completion" => "plan_map_label_completion",
-        "short_answer" => "short_answer",
+        "sentencecompletion" => "sentence_completion",
+        "summarycompletion" => "summary_completion",
+        "notecompletion" | "notescompletion" => "note_completion",
+        "tablecompletion" => "table_completion",
+        "formcompletion" => "form_completion",
+        "flowchartcompletion" => "flowchart_completion",
+        "diagramlabelcompletion" | "diagramlabelling" | "diagramlabeling" | "diagramlabellingcompletion"
+        | "diagramcompletion" => "diagram_label_completion",
+        "planmaplabelcompletion" | "planmapdiagramlabelling" | "planmaplabelling"
+        | "planmaplabeling" | "maplabelling" | "maplabeling" | "planlabelling" | "planlabeling"
+        | "maplabelcompletion" | "planlabelcompletion" => "plan_map_label_completion",
+        "shortanswer" | "shortanswerquestions" | "shortanswerquestion" => "short_answer",
         _ => return None,
     })
 }
@@ -1467,6 +1502,7 @@ fn normalize_with_images(
     }
     let mut task_groups = task_groups;
     let mut dropped_asset_nodes: Vec<String> = Vec::new();
+    let mut unknown_task_types: Vec<String> = Vec::new();
     for group in task_groups.iter_mut() {
         let Some(object) = group.as_object_mut() else {
             continue;
@@ -1638,7 +1674,8 @@ fn normalize_with_images(
             .cloned()
             .unwrap_or_default();
         let instruction_text_value = instruction_text(&Value::Array(instructions.clone()));
-        let task_type = group.get("taskType").and_then(normalize_task_type)
+        let declared_type = group.get("taskType").and_then(normalize_task_type);
+        let task_type = declared_type
             .map(str::to_owned)
             .or_else(|| if identity.listening {
                 crate::ielts_grammar::instruction_signature::classify_instruction_task_type(&instruction_text_value)
@@ -1652,6 +1689,12 @@ fn normalize_with_images(
             .filter(|value| !value.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| format!("group-{}", index + 1));
+        if declared_type.is_none() && task_type == "short_answer" {
+            unknown_task_types.push(format!(
+                "cloud_direct_unknown_task_type:{task_id}:{}",
+                group.get("taskType").and_then(Value::as_str).unwrap_or("")
+            ));
+        }
         let rule = crate::schema::task_presentation::rule_for(
             &parse_task_type(&task_type),
             group
@@ -2085,6 +2128,7 @@ fn normalize_with_images(
         "cloud_direct: 一次云端调用直出整份题稿（原文+题组+答案），未走本地合并链".to_string(),
     ];
     notes.extend(model_warnings.iter().cloned());
+    notes.extend(unknown_task_types);
     if !dropped_asset_nodes.is_empty() {
         notes.push(format!(
             "cloud_direct_figures_dropped:{}（模型图片引用未采信；听力图示由后端从原卷登记）",
@@ -2389,6 +2433,147 @@ fn compile_document(document: &Value) -> Vec<CompilerIssueV2> {
     }
 }
 
+fn slot_count(document: &Value) -> usize {
+    document["answerSlots"].as_object().map_or(0, |slots| slots.len())
+}
+
+fn slot_numbers(document: &Value) -> std::collections::BTreeSet<u32> {
+    document["answerSlots"]
+        .as_object()
+        .into_iter()
+        .flat_map(|slots| slots.values())
+        .filter_map(|slot| slot["questionNumber"].as_u64())
+        .filter_map(|number| u32::try_from(number).ok())
+        .collect()
+}
+
+/// 原卷题号块（"Questions 1-13"）里声明了、题稿里却没有的题号。只提示、不拦截。
+/// `elsewhere` 是同批次共页的其它篇章已经覆盖的题号；超过 20 题的区块是整卷说明
+/// （"Questions 1-40"），不参与比较。
+fn missing_question_warning(
+    texts: &[&str],
+    document: &Value,
+    elsewhere: &std::collections::BTreeSet<u32>,
+) -> Option<String> {
+    let present = slot_numbers(document);
+    let missing: std::collections::BTreeSet<u32> = texts
+        .iter()
+        .flat_map(|text| crate::ielts_grammar::source_coverage::declared_question_blocks(text))
+        .filter(|block| block.len() <= 20)
+        .flatten()
+        .filter(|number| !present.contains(number) && !elsewhere.contains(number))
+        .collect();
+    (!missing.is_empty()).then(|| {
+        format!(
+            "cloud_direct_questions_missing:{}",
+            missing.iter().map(u32::to_string).collect::<Vec<_>>().join("、")
+        )
+    })
+}
+
+/// 把运行期警告变成题稿里用户看得见的提示（`quality.issues`，warning 级、不阻断）。
+/// 只写在结果文件里的警告等于没有发出。
+fn surface_warnings(document: &mut Value, warnings: &[String]) {
+    let target = document["jobId"].as_str().unwrap_or("document").to_string();
+    let Some(list) = document
+        .pointer_mut("/quality/issues")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for warning in warnings {
+        let Some((code, message)) = user_warning(warning) else {
+            continue;
+        };
+        if !seen.insert(message.clone()) {
+            continue;
+        }
+        let digest = format!("{:x}", Sha256::digest(message.as_bytes()));
+        list.push(json!({
+            "issueId": format!("cloud-direct-{}-{}", code.to_ascii_lowercase(), &digest[..12]),
+            "code": code,
+            "severity": "warning",
+            "message": message,
+            "targetType": "document",
+            "targetId": target,
+            "sourceAnchors": [],
+            "suggestedActions": ["edit_text"],
+            "details": {"source": "cloud_direct_run"}
+        }));
+    }
+}
+
+/// 机器警告 → (质量码, 中文说明)。`None` = 纯诊断，不打扰用户。错误原文不进说明。
+fn user_warning(warning: &str) -> Option<(&'static str, String)> {
+    let mut parts = warning.splitn(4, ':');
+    let head = parts.next().unwrap_or_default();
+    let detail = parts.next().unwrap_or_default().trim();
+    let extra = parts.next().unwrap_or_default().trim();
+    let is_code = head.contains('_')
+        && head
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    let (code, message) = match head {
+        "cloud_direct_images_unavailable" => (
+            "CLOUD_DIRECT_IMAGES_UNAVAILABLE",
+            "原文件页面图片没有生成成功，扫描页内容可能缺失，请对照原文件核对。".to_string(),
+        ),
+        "cloud_direct_repair_failed" | "cloud_direct_repair_unusable"
+        | "cloud_direct_repair_not_better" => (
+            "CLOUD_DIRECT_REPAIR_FAILED",
+            "云端没能修好题稿里的结构问题，当前保留第一次识别的结果，请核对。".to_string(),
+        ),
+        "cloud_direct_batch_document_skipped" | "cloud_direct_batch_document_empty"
+        | "cloud_direct_batch_article_failed" | "cloud_direct_batch_article_empty" => (
+            "CLOUD_DIRECT_ARTICLE_SKIPPED",
+            format!(
+                "有一篇文章没有识别成功（{}），请对照原文件，必要时单独导入那几页。",
+                if extra.is_empty() {
+                    "标题未知"
+                } else {
+                    extra
+                }
+            ),
+        ),
+        "cloud_direct_pages_uncovered" => (
+            "CLOUD_DIRECT_PAGES_UNCOVERED",
+            format!("原文件第 {detail} 页没有进入任何题稿，请核对是否漏了内容。"),
+        ),
+        "cloud_direct_coverage_followup_failed" => (
+            "CLOUD_DIRECT_PAGES_UNCOVERED",
+            "补识别遗漏页面失败，请核对是否漏了内容。".to_string(),
+        ),
+        "cloud_direct_scoped_extra_documents_ignored" => (
+            "CLOUD_DIRECT_EXTRA_DOCUMENTS",
+            "云端返回了多于一篇内容，本题只保留了第一篇，请核对。".to_string(),
+        ),
+        "cloud_direct_questions_missing" => (
+            "CLOUD_DIRECT_QUESTIONS_MISSING",
+            format!("原卷题号说明里有第 {detail} 题，题稿中没有，请核对是否遗漏。"),
+        ),
+        "cloud_direct_unknown_task_type" => (
+            "CLOUD_DIRECT_UNKNOWN_TASK_TYPE",
+            format!("题组 {detail} 的题型无法识别，已暂按简答题处理，请核对题型。"),
+        ),
+        "cloud_direct_fidelity_skipped" | "cloud_direct_listening_fidelity_skipped" => (
+            "CLOUD_DIRECT_UNVERIFIED",
+            "无法用原文件文字层自动核对识别结果（如扫描件），请人工对照检查。".to_string(),
+        ),
+        "listening_visual_missing" => (
+            "CLOUD_DIRECT_VISUAL_MISSING",
+            "有题组缺少图示，请对照原文件补充。".to_string(),
+        ),
+        _ if is_code => return None,
+        // 模型自己写的说明（例如「q12: answer page illegible」）。
+        _ => (
+            "CLOUD_DIRECT_MODEL_NOTE",
+            format!("云端提示：{}", warning.chars().take(200).collect::<String>()),
+        ),
+    };
+    Some((code, message))
+}
+
 /// 把编译问题写进 `quality.issues`（warning 级）：编辑器问题列表与发布警告
 /// 都能读到「哪里还需要改」。severity 不用 blocking——编译失败已由发布门禁的
 /// COMPILE_FAILED 阻断，这里再记一份 blocking 只会让同一事实两种身份。
@@ -2540,6 +2725,65 @@ pub(crate) const DIRECT_RESULT_FILE: &str = "cloud-direct-result.json";
 /// 保真度报告文件名。
 pub(crate) const DIRECT_FIDELITY_FILE: &str = "cloud-direct-fidelity.json";
 
+/// 整稿替换前的上一版题稿（工作区「恢复重新识别前的版本」读它）。journal 的差异记录
+/// 不足以还原整稿替换（答案位会丢），所以保留完整快照。
+pub(crate) const DIRECT_PREVIOUS_FILE: &str = "cloud-direct-previous.json";
+
+/// 把当前题稿换回快照里的上一版，并把当前版本存为快照（可以再换回去）。
+/// 恢复是用户的决定：按人工来源写入，走同一套 CAS / journal / 质量刷新。
+pub(crate) fn restore_previous_canonical(
+    root: &std::path::Path,
+    job_id: &str,
+    base_version: i64,
+) -> CommandResult<i64> {
+    let _confirmation_guard = crate::library::confirmation::PublicationGuard::acquire(root)?;
+    let path = crate::util::job_dir(root, job_id).join(DIRECT_PREVIOUS_FILE);
+    if !path.exists() {
+        return Err("cloud_direct_previous_missing".to_string());
+    }
+    let previous: Value = crate::util::read_json(&path)?;
+    let mut conn = crate::library::repository::open_library_connection(root)?;
+    let (current, _) = crate::library::repository::get_canonical_ds(&conn, job_id)?
+        .ok_or_else(|| format!("ITEM_DS_NOT_SEEDED:{job_id}"))?;
+    let result = crate::library::repository::apply_editor_commands_tx_with(
+        &mut conn,
+        &crate::library::repository::ApplyEditorCommandsInput {
+            item_id: job_id.to_string(),
+            base_version,
+            request_id: None,
+            commands: vec![json!({"op": "replaceAuthoringDocument", "authoring": previous})],
+            title: None,
+        },
+        crate::library::repository::EditOrigin::Human,
+        None,
+        &replace_or_patch,
+        &|document| {
+            crate::authoring_v2_commands::refresh_quality_report(root, job_id, document)?;
+            crate::authoring_v2_commands::validate_authoring(document)
+        },
+        &|conn, _| {
+            conn.execute("UPDATE library_items_v2 SET confirmed_at=NULL, confirmed_by=NULL WHERE id=?1", [job_id])
+                .map_err(|e| format!("cloud_direct_clear_confirmation:{e}"))?;
+            Ok(())
+        },
+    )?;
+    crate::util::write_json(&path, &current)?;
+    Ok(result.edit_version)
+}
+
+fn replace_or_patch(document: &mut Value, patch: &Value) -> CommandResult<()> {
+    if patch.get("op").and_then(Value::as_str) == Some("replaceAuthoringDocument") {
+        let authoring = patch
+            .get("authoring")
+            .filter(|value| value.is_object())
+            .ok_or_else(|| "cloud_direct_document_invalid".to_string())?;
+        *document = authoring.clone();
+        Ok(())
+    } else {
+        crate::authoring_v2_commands::apply_patch(document, patch)
+    }
+}
+
 /// 把直出稿**整份替换**为权威稿（重新识别场景）。
 ///
 /// 与 [`crate::library::migration::ensure_initial_canonical` 的分工：那个只在
@@ -2687,6 +2931,10 @@ fn write_direct_canonical_inner(
             "op": "replaceAuthoringDocument",
             "authoring": merged,
         });
+        // 先存快照再替换：存不下来就不替换。
+        let dir = crate::util::job_dir(root, job_id);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cloud_direct_dir_create:{e}"))?;
+        crate::util::write_json(&dir.join(DIRECT_PREVIOUS_FILE), &current)?;
         let result = crate::library::repository::apply_editor_commands_tx_with(
             &mut conn,
             &crate::library::repository::ApplyEditorCommandsInput {
@@ -2700,18 +2948,7 @@ fn write_direct_canonical_inner(
             // 整稿替换在上面合并 exam 人工保护；事务继续负责 CAS 和 journal。
             crate::library::repository::EditOrigin::CloudCandidateAdoption,
             None,
-            &|document, patch| {
-                if patch.get("op").and_then(Value::as_str) == Some("replaceAuthoringDocument") {
-                    let authoring = patch
-                        .get("authoring")
-                        .filter(|value| value.is_object())
-                        .ok_or_else(|| "cloud_direct_document_invalid".to_string())?;
-                    *document = authoring.clone();
-                    Ok(())
-                } else {
-                    crate::authoring_v2_commands::apply_patch(document, patch)
-                }
-            },
+            &replace_or_patch,
             &|document| {
                 crate::authoring_v2_commands::refresh_quality_report(root, job_id, document)?;
                 crate::authoring_v2_commands::validate_authoring(document)
@@ -4478,7 +4715,9 @@ mod tests {
         let old_exam: Value =
             serde_json::from_str(old["choices"][0]["message"]["content"].as_str().unwrap())
                 .unwrap();
-        let mut old_document = old_exam;
+        let mut old_identity = identity();
+        old_identity.job_id = job.job_id.clone();
+        let mut old_document = normalize_direct_output(&root, &old_exam, &old_identity).unwrap();
         old_document["audit"] = json!({
             "revision": 0, "source": "auto_extract", "humanVerified": false,
             "llmUsed": false, "updatedAt": "2026-10-14T00:00:00Z", "notes": []
@@ -4521,7 +4760,105 @@ mod tests {
             2,
             "必须是新直出稿的答案位，不是旧稿的"
         );
+        // 4) 重新识别可以整稿换回替换前。
+        drop(conn);
+        restore_previous_canonical(&root, &job.job_id, current).unwrap();
+        let conn = open_library_connection(&root).unwrap();
+        let (restored, _) = get_canonical_ds(&conn, &job.job_id).unwrap().unwrap();
+        for field in ["passage", "taskGroups", "answerSlots", "answerKey"] {
+            assert_eq!(restored[field], old_document[field], "{field}");
+        }
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn repair_round_keeps_page_images() {
+        let root = temp_root("repair-images");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let job = direct_job_with_fixture(&root);
+        let images = json!({"pages":[{"pageIndex":1,"images":[{"path":"render.png"}]}]});
+        let previous = json!({});
+        let input = make_direct_input(&root, &json!({}), &job, "p", &job.source_files[0],
+            std::path::Path::new("x.pdf"), &[], &images, Some((&previous, &[])));
+        assert_eq!(input["pages"], images["pages"], "扫描页修复时不得丢图");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn repair_that_drops_questions_is_rejected_and_reported() {
+        let root = temp_root("repair-worse");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let mut broken: Value = serde_json::from_str(&direct_exam_with_prompt(
+            "Pearls are formed inside oysters.", "stop", &[1, 2])).unwrap();
+        let mut exam: Value = serde_json::from_str(
+            broken["choices"][0]["message"]["content"].as_str().unwrap()).unwrap();
+        let group = exam["taskGroups"][0].clone();
+        exam["taskGroups"].as_array_mut().unwrap().push(group);
+        broken["choices"][0]["message"]["content"] = json!(exam.to_string());
+        let service = controlled_service(vec![
+            (broken.to_string(), 200),
+            (direct_exam_with_prompt("Pearls are formed inside oysters.", "stop", &[1]), 200),
+        ]);
+        let job = direct_job_with_fixture(&root);
+        let profile = controlled_profile(&root, &service.base_url);
+        let outcome = run_exam_direct(&root, &job.job_id, Some(&profile)).unwrap();
+        assert_eq!(slot_count(&outcome.document), 2, "丢题的修复结果不得采用");
+        assert!(outcome.document["quality"]["issues"].as_array().unwrap().iter()
+            .any(|i| i["code"] == "CLOUD_DIRECT_REPAIR_FAILED" && i["severity"] == "warning"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn run_warnings_become_visible_chinese_quality_issues() {
+        let mut document = json!({"jobId":"j","quality":{"issues":[]}});
+        surface_warnings(&mut document, &[
+            "cloud_direct_batch_document_skipped:1:Bees:llm_secret_body".to_string(),
+            "cloud_direct_pages_uncovered:5,6".to_string(),
+            "cloud_direct_images_unavailable:pdfium exploded".to_string(),
+            "q12: answer page illegible".to_string(),
+            "cloud_direct_figures_dropped:a1".to_string(),
+        ]);
+        let issues = document["quality"]["issues"].as_array().unwrap();
+        let codes: Vec<&str> = issues.iter().map(|i| i["code"].as_str().unwrap()).collect();
+        assert_eq!(codes, ["CLOUD_DIRECT_ARTICLE_SKIPPED", "CLOUD_DIRECT_PAGES_UNCOVERED",
+            "CLOUD_DIRECT_IMAGES_UNAVAILABLE", "CLOUD_DIRECT_MODEL_NOTE"]);
+        let text = document.to_string();
+        assert!(text.contains("Bees") && text.contains("5,6") && text.contains("illegible"));
+        assert!(!text.contains("secret_body") && !text.contains("pdfium"), "{text}");
+    }
+
+    #[test]
+    fn declared_but_absent_questions_are_reported() {
+        let document = json!({"answerSlots":{"q1":{"questionNumber":1},"q2":{"questionNumber":2}}});
+        let texts = ["Questions 1-4\nDo the statements agree?", "You have Questions 1-40 in this test."];
+        assert_eq!(missing_question_warning(&texts, &document, &Default::default()).as_deref(),
+            Some("cloud_direct_questions_missing:3、4"));
+        assert!(missing_question_warning(&texts, &document, &[3, 4].into_iter().collect()).is_none());
+    }
+
+    #[test]
+    fn task_type_spelling_variants_are_accepted_and_unknown_ones_are_reported() {
+        for (raw, expected) in [
+            ("flow_chart_completion", "flowchart_completion"),
+            ("Flow-chart Completion", "flowchart_completion"),
+            ("map_labelling", "plan_map_label_completion"),
+            ("plan_labelling", "plan_map_label_completion"),
+            ("matchingHeadings", "matching_headings"),
+            ("trueFalseNotGiven", "true_false_not_given"),
+        ] {
+            assert_eq!(normalize_task_type(&json!(raw)), Some(expected), "{raw}");
+        }
+        let root = temp_root("unknown-task-type");
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let mut raw = minimal_raw();
+        raw["taskGroups"][0]["taskType"] = json!("crossword");
+        let document = normalize_direct_output(&root, &raw, &identity()).unwrap();
+        let warnings = document_warnings(&document);
+        assert!(warnings.iter().any(|w| w == "cloud_direct_unknown_task_type:group-1:crossword"), "{warnings:?}");
+        assert!(document["answerSlots"].is_object());
+        let unknown = warnings.iter().find(|w| w.starts_with("cloud_direct_unknown")).unwrap();
+        assert!(user_warning(unknown).unwrap().1.contains("group-1"));
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
