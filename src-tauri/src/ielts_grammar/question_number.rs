@@ -96,6 +96,9 @@ fn strip_part_label(lower: &str) -> Option<&str> {
 /// longer word such as `Questionnaire`.
 pub(crate) fn starts_with_question_heading(text: &str) -> bool {
     let lower = normalize_question_text(text).to_ascii_lowercase();
+    if is_labelled_range_in_brackets(&lower) {
+        return true;
+    }
     let mut lower = lower.trim_start_matches(HEADING_WRAPPERS);
     let mut labelled = false;
     if let Some(rest) = strip_part_label(lower) {
@@ -119,6 +122,21 @@ pub(crate) fn starts_with_question_heading(text: &str) -> bool {
         Some(':' | '#' | '(' | '[' | '.' | '-') => numbered,
         _ => false,
     }
+}
+
+/// `题型一：人名配对（Questions 1-4）`: a short non-English label followed by
+/// the range in brackets (width already folded).
+fn is_labelled_range_in_brackets(lower: &str) -> bool {
+    let line = lower.trim_end();
+    let Some(open) = line.rfind("(question") else {
+        return false;
+    };
+    let label = &line[..open];
+    line.ends_with(')')
+        && label.chars().count() <= 30
+        && label.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
+        && !label.contains(['。', '?'])
+        && line[open..].chars().any(|ch| ch.is_ascii_digit())
 }
 
 /// The question numbers of the first `Questions ...` expression anywhere in the
@@ -663,4 +681,12 @@ mod tests {
             assert!(!starts_with_question_heading(text), "{text:?}");
         }
     }
+
+    #[test]
+    fn bracketed_range_after_a_chinese_label_is_a_heading() {
+        assert!(starts_with_question_heading("第二部分 句子配对（Questions 9-13）"));
+        assert!(!starts_with_question_heading("请阅读后回答问题。(Questions 9-13)"));
+        assert!(!starts_with_question_heading("see the notes (Questions 9-13)"));
+    }
 }
+

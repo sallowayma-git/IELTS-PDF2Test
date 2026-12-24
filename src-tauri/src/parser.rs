@@ -62,7 +62,10 @@ fn role_hint_for_text(text: &str) -> Option<&'static str> {
     if lower.starts_with("answers")
         || lower.starts_with("## answers")
         || lower.contains("answer key")
-        || lower.contains("答案")
+        || text
+            .lines()
+            .next()
+            .is_some_and(crate::ielts_grammar::answer_key::is_answer_heading_line)
         || looks_like_answer_key_block(text)
     {
         Some("answer")

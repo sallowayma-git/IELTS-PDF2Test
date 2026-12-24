@@ -177,6 +177,9 @@ fn answer_heading(line: &str) -> bool {
     if squashed.len() > 40 {
         return false;
     }
+    if ["参考答案", "答案"].contains(&squashed.trim_end_matches([':', '：'])) {
+        return true;
+    }
     let body = squashed
         .trim_start_matches("listeningandreading")
         .trim_start_matches("readingandlistening")
@@ -379,6 +382,15 @@ fn page_features(text: &str) -> PageFeatures {
 }
 
 fn is_answer_page(features: &PageFeatures, previous_was_answer: bool) -> bool {
+    // A key often repeats `Passage 1` above each block of rows.
+    if features.answer_heading
+        && features.numbered_short >= 3
+        && features.instruction.is_none()
+        && !features.has_questions()
+        && features.prose_lines <= 2
+    {
+        return true;
+    }
     if features.heading.is_some() || features.instruction.is_some() || features.has_questions() {
         return false;
     }
@@ -1491,4 +1503,11 @@ mod tests {
         assert_eq!(plan.segments[1].answers.len(), 13);
         assert!(plan.default_split, "{:?}", plan.warnings);
     }
+
+    #[test]
+    fn key_page_with_passage_subheadings_is_an_answer_page() {
+        let page = "Answer Key\nPassage 1\n1 glacier\n2 basalt\nPassage 2\n14 C\n15 A\n";
+        assert!(is_answer_page(&page_features(page), false));
+    }
 }
+
