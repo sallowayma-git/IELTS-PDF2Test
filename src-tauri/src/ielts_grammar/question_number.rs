@@ -96,7 +96,10 @@ fn strip_part_label(lower: &str) -> Option<&str> {
 /// longer word such as `Questionnaire`.
 pub(crate) fn starts_with_question_heading(text: &str) -> bool {
     let lower = normalize_question_text(text).to_ascii_lowercase();
-    if is_labelled_range_in_brackets(&lower) || is_chinese_label_before_range(&lower) {
+    if is_labelled_range_in_brackets(&lower)
+        || is_chinese_label_before_range(&lower)
+        || is_labelled_chinese_range(&lower)
+    {
         return true;
     }
     let mut lower = lower.trim_start_matches(HEADING_WRAPPERS);
@@ -137,6 +140,24 @@ fn is_labelled_range_in_brackets(lower: &str) -> bool {
         && label.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
         && !label.contains(['。', '?'])
         && line[open..].chars().any(|ch| ch.is_ascii_digit())
+}
+
+/// `Task 2 句子填空 (第5-8题)`: a short label around a `第a-b题` range.
+fn is_labelled_chinese_range(lower: &str) -> bool {
+    let line = lower.trim();
+    if line.chars().count() > 40 || line.contains(['。', '?']) {
+        return false;
+    }
+    let Some(position) = line.find('第') else {
+        return false;
+    };
+    let after = &line[position + '第'.len_utf8()..];
+    let range = after
+        .trim_start()
+        .trim_start_matches(|ch: char| ch.is_ascii_digit() || matches!(ch, '-' | ' '));
+    after.trim_start().starts_with(|ch: char| ch.is_ascii_digit())
+        && after[..after.len() - range.len()].contains('-')
+        && range.starts_with('题')
 }
 
 /// `三、句子填空 Questions 10-13`: a short Chinese task label, then nothing but
@@ -720,5 +741,14 @@ mod tests {
         for text in ["请在答题卡上作答 questions 1-5 的答案。", "本文较长 Questions 1-5"] {
             assert!(!starts_with_question_heading(text), "{text}");
         }
+    }
+
+    #[test]
+    fn labelled_chinese_ranges_are_headings() {
+        for text in ["练习二 完形（第9～12题）", "Part B 单词填写 (第 9—12 题)"] {
+            assert!(starts_with_question_heading(text), "{text}");
+            assert_eq!(leading_question_range(text), Some((9, 12)), "{text}");
+        }
+        assert!(!starts_with_question_heading("请完成第9-12题。"));
     }
 }

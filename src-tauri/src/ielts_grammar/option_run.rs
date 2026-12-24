@@ -144,7 +144,7 @@ pub(crate) fn restore_option_grid_rows(lines: &mut Vec<SemanticLine>) {
 }
 
 fn looks_like_numbered_stem(text: &str) -> bool {
-    let text = text.trim_start();
+    let text = super::structure::strip_leading_answer_box(text);
     let digits = text.chars().take_while(char::is_ascii_digit).count();
     digits > 0 && digits <= 3 && text[digits..].chars().count() > 1
 }
@@ -190,7 +190,7 @@ fn option_stream(lines: &[SemanticLine]) -> Vec<StreamItem<'_>> {
 
 /// Split `A red  B blue  C green` into one segment per option. A later label is
 /// only trusted when the source separates it visibly (two or more spaces) or
-/// when both it and the previous label are bracketed (`A) red B) blue`), so
+/// when both it and the previous label are delimited (`A) red B. blue`), so
 /// prose such as `A study compared B with C` is never cut apart.
 fn split_inline_segments(text: &str) -> Vec<&str> {
     let trimmed = text.trim();
@@ -227,7 +227,8 @@ fn split_inline_segments(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// A single-letter label followed by some text, and whether it is bracketed.
+/// A single-letter label followed by some text, and whether it is delimited
+/// (`A)`, `A.`).
 fn inline_label_at(text: &str) -> Option<(char, bool)> {
     let (opened, body) = match text.strip_prefix('(') {
         Some(body) => (true, body),
@@ -243,13 +244,13 @@ fn inline_label_at(text: &str) -> Option<(char, bool)> {
     if label.is_ascii_lowercase() && !bracketed {
         return None;
     }
-    let after = if bracketed || rest.starts_with(['.', ':']) {
-        &rest[1..]
-    } else {
-        rest
-    };
+    let stop = rest
+        .chars()
+        .next()
+        .filter(|ch| bracketed || matches!(ch, '.' | ':' | '．'));
+    let after = &rest[stop.map_or(0, char::len_utf8)..];
     (after.starts_with(char::is_whitespace) && !after.trim().is_empty())
-        .then_some((label, bracketed))
+        .then_some((label, bracketed || matches!(stop, Some('.' | '．'))))
 }
 
 fn parse_option_segment(segment: &str, line: &SemanticLine) -> Option<ParsedOption> {
@@ -271,6 +272,7 @@ fn parse_option_segment(segment: &str, line: &SemanticLine) -> Option<ParsedOpti
     let rest = after.trim_start();
     let stripped = rest
         .strip_prefix('.')
+        .or_else(|| rest.strip_prefix('．'))
         .or_else(|| rest.strip_prefix(')'))
         .or_else(|| rest.strip_prefix(':'));
     let punct = stripped.is_some();
@@ -890,5 +892,17 @@ mod tests {
         let ids = lines.iter().map(|line| line.id.as_str()).collect::<Vec<_>>();
         assert_eq!(ids, vec!["s", "tail", "a", "b", "c", "d"]);
         assert!(!detect_option_runs(&lines)[0].incomplete);
+    }
+
+    #[test]
+    fn full_width_and_dotted_labels_split_and_count_as_delimited() {
+        assert_eq!(
+            split_inline_segments("A. red B． blue C. green"),
+            ["A. red", "B． blue", "C. green"]
+        );
+        assert_eq!(
+            split_inline_segments("A study compared B with C."),
+            ["A study compared B with C."]
+        );
     }
 }

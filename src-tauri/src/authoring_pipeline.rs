@@ -330,6 +330,13 @@ pub(crate) fn dynamic_document_blocks(doc: Option<&Value>) -> Vec<Value> {
     // Before sorting: the sort puts answer-role blocks after the rest of their
     // page, which would move an `Answer Key` heading behind its own rows.
     crate::ielts_grammar::answer_key::mark_answer_section(&mut blocks);
+    // Still in source order: the sort below moves the key's heading.
+    let echoed = dynamic_answer_key_echo_blocks(&blocks);
+    for block in &mut blocks {
+        if echoed.contains(&dynamic_block_id(block)) {
+            block["roleHint"] = json!("answer");
+        }
+    }
     blocks.sort_by(dynamic_reading_order_cmp);
     // NOTE: we deliberately KEEP _epic8PageWidth / _epic8PageHeight /
     // _epic8PageRotation / _epic8OriginalOrder on the blocks. The column
@@ -944,6 +951,29 @@ fn has_opening_dynamic_question_range_position(blocks: &[Value], index: usize) -
         .any(is_substantive_dynamic_passage_block)
 }
 
+/// `Questions 1-13 refer to this passage.`: a range followed, before any item of
+/// its own, by a heading for a strict part of it.
+fn is_dynamic_range_over_subheadings(blocks: &[Value], index: usize) -> bool {
+    let Some((start, end)) = blocks
+        .get(index)
+        .and_then(|block| detect_dynamic_question_heading_range(&dynamic_block_text(block)))
+    else {
+        return false;
+    };
+    for block in &blocks[index + 1..] {
+        let text = dynamic_block_text(block);
+        if let Some((from, to)) = detect_dynamic_question_heading_range(&text) {
+            return from >= start && to <= end && (from, to) != (start, end);
+        }
+        if dynamic_leading_question_number(&text)
+            .is_some_and(|number| (start..=end).contains(&number))
+        {
+            return false;
+        }
+    }
+    false
+}
+
 /// `PART 3 Questions 21-24` over its own `Questions 21 and 22` sub-headings is
 /// the part's range, not a task group. Without sub-headings it is the group.
 fn is_dynamic_listening_part_umbrella(blocks: &[Value], index: usize) -> bool {
@@ -976,7 +1006,9 @@ fn is_dynamic_umbrella_question_block(blocks: &[Value], index: usize) -> bool {
     if is_dynamic_umbrella_question_range(&text) {
         return true;
     }
-    if is_dynamic_listening_part_umbrella(blocks, index) {
+    if is_dynamic_listening_part_umbrella(blocks, index)
+        || is_dynamic_range_over_subheadings(blocks, index)
+    {
         return true;
     }
     if let Some((start, end)) = detect_dynamic_question_range(&text) {
@@ -1247,11 +1279,48 @@ fn is_dynamic_answer_block(block: &Value) -> bool {
         || lower.contains("answer key")
 }
 
+/// Blocks of an answer key that repeats the question headings (`Answers` then
+/// `Questions 1-13` over a grid): from a repeated range after the key starts
+/// until a range not seen before.
+fn dynamic_answer_key_echo_blocks(blocks: &[Value]) -> Vec<String> {
+    let mut seen = Vec::<(u32, u32)>::new();
+    let mut in_key = false;
+    let mut echo = false;
+    let mut found = Vec::new();
+    for block in blocks {
+        if let Some((start, end)) = detect_dynamic_question_heading_range(&dynamic_block_text(block))
+        {
+            echo = in_key && seen.iter().any(|(from, to)| start <= *to && end >= *from);
+            if !echo {
+                seen.push((start, end));
+                in_key = false;
+            }
+        }
+        in_key |= !seen.is_empty() && is_dynamic_answer_block(block);
+        if echo {
+            found.push(dynamic_block_id(block));
+        }
+    }
+    found
+}
+
+fn starts_with_delimited_option_label(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some('A'..='H')) && matches!(chars.next(), Some('.' | '．' | ')' | '）'))
+}
+
 fn detect_dynamic_group_kind(text: &str) -> &'static str {
     use crate::schema::ielts_authoring_v2::TaskTypeV2;
 
-    let task_type = crate::ielts_grammar::classify_instruction_task_type(text)
-        .unwrap_or(TaskTypeV2::ShortAnswer);
+    dynamic_group_kind_key(
+        crate::ielts_grammar::classify_instruction_task_type(text)
+            .unwrap_or(TaskTypeV2::ShortAnswer),
+    )
+}
+
+fn dynamic_group_kind_key(task_type: crate::schema::ielts_authoring_v2::TaskTypeV2) -> &'static str {
+    use crate::schema::ielts_authoring_v2::TaskTypeV2;
+
     match task_type {
         TaskTypeV2::TrueFalseNotGiven => "true_false_not_given",
         TaskTypeV2::YesNoNotGiven => "yes_no_not_given",
@@ -1697,7 +1766,51 @@ const DYNAMIC_TASK_TYPE_UNRECOGNISED: &str =
     "Task type was not recognised from the instructions; defaulted to short answer.";
 
 fn classify_dynamic_group(text: &str, block_ids: &[String]) -> GroupClassificationV1 {
-    let kind = detect_dynamic_group_kind(text).to_string();
+    classify_dynamic_group_as(detect_dynamic_group_kind(text), text, block_ids)
+}
+
+/// Wording first; the blocks' layout fills in unknown wording and overrides a
+/// claim the layout contradicts.
+fn classify_dynamic_group_blocks(
+    blocks: &[Value],
+    block_ids: &[String],
+    numbers: std::ops::RangeInclusive<u32>,
+) -> GroupClassificationV1 {
+    use crate::ielts_grammar::instruction_signature as signature;
+    let texts = blocks.iter().map(dynamic_block_text).collect::<Vec<_>>();
+    let text = texts.join(" ");
+    let worded = signature::classify_instruction_task_type(&text);
+    let structure = crate::ielts_grammar::structure::infer_structured_task_type(
+        &texts.iter().map(String::as_str).collect::<Vec<_>>(),
+        &numbers.collect::<Vec<_>>(),
+        signature::declares_option_alphabet(&text),
+    )
+    .filter(|structure| {
+        worded
+            .as_ref()
+            .is_none_or(|wording| signature::structure_overrides(wording, structure))
+    });
+    let Some(structure) = structure else {
+        return classify_dynamic_group(&text, block_ids);
+    };
+    let mut classification =
+        classify_dynamic_group_as(dynamic_group_kind_key(structure), &text, block_ids);
+    classification
+        .warnings
+        .retain(|warning| warning != DYNAMIC_TASK_TYPE_UNRECOGNISED);
+    classification
+        .warnings
+        .push("Task type was inferred from the group's layout; please verify.".to_string());
+    classification.confidence = classification.confidence.min(0.65);
+    classification
+}
+
+fn classify_dynamic_group_as(
+    kind: &str,
+    text: &str,
+    block_ids: &[String],
+) -> GroupClassificationV1 {
+    let kind = kind.to_string();
     let lower = text.to_lowercase();
     let mut warnings = Vec::new();
     let (allow_option_reuse, reuse_warning) = dynamic_option_reuse_rule(&kind, text);
@@ -2884,6 +2997,15 @@ fn is_dynamic_question_or_instruction_like_text(text: &str) -> bool {
 }
 
 pub(crate) fn is_dynamic_passage_preamble_text(text: &str) -> bool {
+    // `Questions 1-13 refer to this passage.` / `... 20 minutes ... Questions 1-7.`
+    let lower = text.to_ascii_lowercase();
+    if lower.chars().count() < 160
+        && lower.contains("questions")
+        && (lower.contains("refer to") || lower.contains("minutes"))
+        && detect_dynamic_question_range(text).is_some()
+    {
+        return true;
+    }
     let lower = collapse_whitespace(text).to_lowercase();
     if lower.starts_with("you should spend about")
         || lower.starts_with("on pages ")
@@ -2992,6 +3114,10 @@ fn dynamic_lettered_paragraph_label(text: &str) -> Option<char> {
         let ch = first.chars().next().unwrap_or_default();
         if ch.is_ascii_uppercase() {
             return Some(ch);
+        }
+        // `a)` is a label; a bare lower-case letter is a word.
+        if ch.is_ascii_lowercase() && normalized.get(1..2) == Some(")") {
+            return Some(ch.to_ascii_uppercase());
         }
     }
     None
@@ -3156,6 +3282,12 @@ fn dynamic_last_choice_option_run_bounds(blocks: &[Value]) -> Option<(usize, usi
 }
 
 fn is_dynamic_late_passage_tail_start(blocks: &[Value], index: usize) -> bool {
+    if blocks.get(index).is_some_and(|block| {
+        let text = collapse_whitespace(&dynamic_block_text(block));
+        text.chars().count() < 100 && starts_with_delimited_option_label(&text)
+    }) {
+        return false;
+    }
     let Some(block) = blocks.get(index) else {
         return false;
     };
@@ -3280,6 +3412,12 @@ fn lettered_run_matches_declared_bank(blocks: &[Value], index: usize, declared: 
 
 fn dynamic_leading_question_marker(text: &str) -> Option<(u32, usize)> {
     let collapsed = collapse_whitespace(text);
+    let body = crate::ielts_grammar::structure::strip_leading_answer_box(&collapsed);
+    let skipped = collapsed.len() - body.len();
+    if skipped > 0 {
+        return dynamic_leading_question_marker(body)
+            .map(|(number, end)| (number, end + skipped));
+    }
     // Full-width `１．` reads as `1.`; offsets are mapped back by char count.
     let normalized = collapsed
         .chars()
@@ -3426,7 +3564,11 @@ fn is_dynamic_passage_tail_title_text(text: &str) -> bool {
 }
 
 fn dynamic_prose_passage_run_end(blocks: &[Value], index: usize) -> Option<usize> {
-    if dynamic_choice_option_run_bounds(blocks, index).is_some() {
+    let displaced_option = blocks.get(index).is_some_and(|block| {
+        let text = collapse_whitespace(&dynamic_block_text(block));
+        text.chars().count() < 100 && starts_with_delimited_option_label(&text)
+    });
+    if displaced_option || dynamic_choice_option_run_bounds(blocks, index).is_some() {
         return None;
     }
     let substantive_run = dynamic_consecutive_substantive_passage_blocks(blocks, index, 3);
@@ -3586,6 +3728,8 @@ fn is_probable_dynamic_passage_tail_start(blocks: &[Value], index: usize) -> boo
         || is_dynamic_heading_option_line(&text)
         || is_dynamic_heading_matching_instruction_line(&text)
         || is_dynamic_heading_matching_assignment_line(&text)
+        // A short `D． anglers` is an option whose row the layout displaced.
+        || (text.chars().count() < 100 && starts_with_delimited_option_label(&text))
     {
         return false;
     }
@@ -4525,13 +4669,9 @@ pub(crate) fn make_dynamic_split_candidates(
             })
             .unwrap_or(question_blocks.len());
         let raw_included = &question_blocks[index..next_heading];
-        let raw_kind = detect_dynamic_group_kind(
-            &raw_included
-                .iter()
-                .map(dynamic_block_text)
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
+        let raw_kind_owned =
+            classify_dynamic_group_blocks(raw_included, &[], start..=heading_end).kind;
+        let raw_kind = raw_kind_owned.as_str();
         let declared_completion_bank_task =
             dynamic_completion_letter_bank_task_end(raw_kind, raw_included).is_some();
         let interleaved_passage_runs = if declared_completion_bank_task {
@@ -4622,7 +4762,11 @@ pub(crate) fn make_dynamic_split_candidates(
             .iter()
             .map(dynamic_block_id)
             .collect::<Vec<_>>();
-        let mut preliminary_classification = classify_dynamic_group(&raw_combined, &raw_block_ids);
+        let mut preliminary_classification = classify_dynamic_group_blocks(
+            &preliminary_blocks,
+            &raw_block_ids,
+            start..=heading_end,
+        );
         // Cross-block instruction recovery: when the merged instruction text
         // still falls back to the default `short_answer` kind AND the next
         // non-deferred question block likely continues the instruction (a
@@ -4670,7 +4814,8 @@ pub(crate) fn make_dynamic_split_candidates(
             .collect::<Vec<_>>()
             .join(" ");
         let block_ids = included.iter().map(dynamic_block_id).collect::<Vec<_>>();
-        let mut classification = classify_dynamic_group(&combined, &block_ids);
+        let mut classification =
+            classify_dynamic_group_blocks(included, &block_ids, start..=heading_end);
         if inferred {
             classification.warnings.push(
                 "Question range was inferred from consecutive question numbers because no explicit range heading was found."
@@ -14529,5 +14674,24 @@ mod tests {
             Some(4)
         );
         assert!(!is_substantive_dynamic_passage_block(&blocks[2]));
+    }
+}
+
+#[cfg(test)]
+mod answer_key_echo_tests {
+    use super::*;
+
+    #[test]
+    fn headings_repeated_over_a_key_grid_do_not_reopen_the_groups() {
+        let block = |id: &str, role: &str, text: &str| json!({"blockId": id, "roleHint": role, "text": text});
+        let blocks = [
+            block("a", "question", "Questions 1-6"),
+            block("b", "body", "1 The tide turns twice a day."),
+            block("c", "answer", "Answers"),
+            block("d", "question", "Questions 1-6"),
+            block("e", "body", "TRUE FALSE TRUE"),
+            block("f", "question", "Questions 7-9"),
+        ];
+        assert_eq!(dynamic_answer_key_echo_blocks(&blocks), ["d", "e"]);
     }
 }
