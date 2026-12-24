@@ -52,7 +52,7 @@ pub(crate) fn answer_value_for_slot_with_option_labels(
         {
             return json!({"kind":"option","labels":labels,"assignment":"per_slot"});
         }
-        return json!({"kind":"text","values":[text.trim()],"normalization":"ielts_default"});
+        return json!({"kind":"text","values":expand_text_alternatives(text.trim()),"normalization":"ielts_default"});
     }
     json!({"kind":"unresolved"})
 }
@@ -105,13 +105,11 @@ fn parse_option_labels(text: &str, allowed: &[String]) -> Option<Vec<String>> {
         if matches.len() == 1 {
             return Some(matches[0].clone());
         }
-        if matches.is_empty()
-            && is_truth_label_set
-            && matches_fixed_label_alias(&normalized.replace(' ', ""))
-        {
+        if matches.is_empty() && is_truth_label_set {
+            let target = fixed_label_alias_target(&normalized, allowed)?;
             let aliases: Vec<&String> = allowed
                 .iter()
-                .filter(|label| normalize_label(label).replace(' ', "") == "NOTGIVEN")
+                .filter(|label| normalize_label(label).replace(' ', "") == target)
                 .collect();
             return (aliases.len() == 1).then(|| aliases[0].clone());
         }
@@ -146,8 +144,26 @@ fn normalize_label(label: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn matches_fixed_label_alias(label: &str) -> bool {
-    matches!(label, "NOTSTATED" | "NOTMENTIONED")
+/// Abbreviated or translated spellings of a fixed TRUE/FALSE or YES/NO label,
+/// resolved against the set this group actually prints. A spelling that belongs
+/// to the other family (`Y` in a TRUE/FALSE group, `N` in a TRUE/FALSE group)
+/// is not guessed: it stays unmatched so the quality gate shows it.
+fn fixed_label_alias_target(normalized: &str, allowed: &[String]) -> Option<&'static str> {
+    let yes_no = allowed.iter().any(|label| normalize_label(label) == "YES");
+    let compact = normalized
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && !matches!(ch, '-' | '_' | '.'))
+        .collect::<String>();
+    match compact.as_str() {
+        "NG" | "NOTGIVEN" | "NOTSTATED" | "NOTMENTIONED" | "未提及" | "未给出" => Some("NOTGIVEN"),
+        "T" if !yes_no => Some("TRUE"),
+        "F" if !yes_no => Some("FALSE"),
+        "Y" if yes_no => Some("YES"),
+        "N" if yes_no => Some("NO"),
+        "对" | "正确" => Some(if yes_no { "YES" } else { "TRUE" }),
+        "错" | "错误" => Some(if yes_no { "NO" } else { "FALSE" }),
+        _ => None,
+    }
 }
 
 fn is_fixed_truth_label_set(allowed: &[String]) -> bool {
@@ -159,6 +175,585 @@ fn normalize_answer(value: Value) -> Value {
     match value {
         Value::String(text) => Value::String(text.trim().to_string()),
         other => other,
+    }
+}
+
+/// Printed alternatives become separate accepted values, which the student
+/// runtime matches one by one: `colour/color`, `(the) library`, `book(s)`,
+/// `car or bus`. Anything that is not clearly an alternative (`24/7`, `km/h`,
+/// `12/5`, `more or less`) stays a single literal.
+fn expand_text_alternatives(text: &str) -> Vec<String> {
+    let collapse = |value: &str| value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let is_word = |value: &str| {
+        value.chars().filter(|ch| ch.is_alphabetic()).count() >= 3
+            && value
+                .chars()
+                .all(|ch| ch.is_alphabetic() || matches!(ch, ' ' | '-' | '\''))
+    };
+    let lower = text.to_lowercase();
+    if text.contains('/') {
+        let parts = text.split('/').map(str::trim).collect::<Vec<_>>();
+        let spaced = text.contains(" /") || text.contains("/ ");
+        let clear = parts.iter().all(|part| {
+            if spaced {
+                !part.is_empty() && part.chars().any(char::is_alphabetic)
+            } else {
+                is_word(part) && !part.contains(' ')
+            }
+        });
+        if parts.len() > 1 && clear && lower != "and/or" {
+            return parts.into_iter().flat_map(expand_text_alternatives).collect();
+        }
+        return vec![text.to_string()];
+    }
+    if let Some((left, right)) = text.split_once(" or ").or_else(|| text.split_once(" OR ")) {
+        let (left, right) = (left.trim(), right.trim());
+        let simple = |value: &str| {
+            !value.contains(' ')
+                && (is_word(value)
+                    || (value.len() == 1 && value.as_bytes()[0].is_ascii_uppercase()))
+        };
+        let idiom = matches!(
+            lower.as_str(),
+            "more or less" | "sooner or later" | "yes or no" | "now or never" | "all or nothing"
+        );
+        if simple(left) && simple(right) && !idiom {
+            return vec![left.to_string(), right.to_string()];
+        }
+    }
+    if let (Some(open), Some(close)) = (text.find('('), text.find(')')) {
+        let single = text.matches('(').count() == 1 && text.matches(')').count() == 1;
+        if single && open < close {
+            let inner = &text[open + 1..close];
+            let (before, after) = (&text[..open], &text[close + 1..]);
+            let has_rest = before
+                .chars()
+                .chain(after.chars())
+                .any(char::is_alphanumeric);
+            if has_rest && !inner.is_empty() && inner.chars().all(|ch| ch.is_alphabetic() || ch == ' ')
+            {
+                let with = collapse(&format!("{before}{inner}{after}"));
+                let without = collapse(&format!("{before}{after}"));
+                return vec![with, without];
+            }
+        }
+    }
+    vec![text.to_string()]
+}
+
+// ---------------------------------------------------------------------------
+// Answer-key text parsing
+// ---------------------------------------------------------------------------
+
+/// Entries read from answer-key text, first occurrence of a number winning.
+#[derive(Debug, Default)]
+pub(crate) struct ParsedAnswerKey {
+    pub entries: std::collections::BTreeMap<u32, String>,
+    /// Numbers that appear again with a different answer (several tests or
+    /// passages in one key).
+    pub conflicts: std::collections::BTreeSet<u32>,
+}
+
+struct Token {
+    text: String,
+    line: usize,
+    line_start: bool,
+}
+
+struct Marker {
+    numbers: Vec<u32>,
+    width: usize,
+    delimited: bool,
+}
+
+const ANSWER_HEADINGS: &[&str] = &[
+    "listening answer key",
+    "reading answer key",
+    "listening answers",
+    "reading answers",
+    "answer keys",
+    "answer key",
+    "answers",
+    "key",
+    "参考答案",
+    "听力答案",
+    "阅读答案",
+    "答案",
+];
+
+/// Text following an answer heading at the start of `line`, or `None` when the
+/// line is not one. `Write your answers in boxes` and `answers in boxes 1-5`
+/// are instructions, not headings.
+fn after_answer_heading(line: &str) -> Option<&str> {
+    let line = line
+        .trim()
+        .trim_start_matches(|ch: char| matches!(ch, '#' | '【' | '[' | ' '));
+    for heading in ANSWER_HEADINGS {
+        let Some(head) = line.get(..heading.len()) else {
+            continue;
+        };
+        if !head.eq_ignore_ascii_case(heading) {
+            continue;
+        }
+        let tail = &line[heading.len()..];
+        if heading.is_ascii() && tail.starts_with(|ch: char| ch.is_ascii_alphabetic()) {
+            continue;
+        }
+        let rest = tail
+            .trim_start_matches(|ch: char| matches!(ch, ':' | '：' | '】' | ']' | ' '));
+        if rest.is_empty() {
+            return Some(rest);
+        }
+        // `key` alone is an ordinary word; only the bare heading form counts.
+        if *heading == "key" {
+            return (tail.starts_with(':') || rest.starts_with(|ch: char| ch.is_ascii_digit()))
+                .then_some(rest);
+        }
+        let lower = rest.to_ascii_lowercase();
+        let continues_heading = rest.starts_with(|ch: char| {
+            ch.is_ascii_digit() || matches!(ch, '-' | '–' | '—' | '(' | 'Q')
+        }) || ["for ", "test", "passage", "section", "part", "reading", "listening", "and explanation"]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix));
+        return continues_heading.then_some(rest);
+    }
+    None
+}
+
+fn is_answer_heading_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    after_answer_heading(line).is_some()
+        || (lower.contains("answer key") && line.split_whitespace().count() <= 8)
+}
+
+/// `Test 2`, `Reading Passage 1`, `Section 3`, `Questions 14-26` standing alone.
+fn is_subheading_line(line: &str) -> bool {
+    let lower = line.trim().trim_start_matches('#').trim().to_ascii_lowercase();
+    let lower = lower.strip_prefix("reading ").unwrap_or(&lower);
+    let lower = lower.strip_prefix("listening ").unwrap_or(lower);
+    let Some(rest) = ["passage", "section", "part", "test", "questions", "question"]
+        .iter()
+        .find_map(|word| lower.strip_prefix(word))
+    else {
+        return false;
+    };
+    let rest = rest.trim();
+    rest.starts_with(|ch: char| ch.is_ascii_digit())
+        && rest
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, ' ' | '-' | '–' | '—' | '~' | ':' | '.'))
+}
+
+/// Cuts advertising, watermarks and pagination off a line.
+fn strip_line_noise(line: &str) -> &str {
+    let lower = line.to_ascii_lowercase();
+    let cut = ["公众号", "微信", "扫码", "qq群", "qq:", "www.", "http", "©", "copyright"]
+        .iter()
+        .filter_map(|marker| lower.find(marker))
+        .min()
+        .unwrap_or(line.len());
+    let kept = line[..cut].trim();
+    let page = kept.to_ascii_lowercase();
+    let dashed_folio = kept.starts_with('-')
+        && kept.ends_with('-')
+        && kept.chars().all(|ch| ch.is_ascii_digit() || ch == '-' || ch == ' ');
+    let page_label = page
+        .strip_prefix("page ")
+        .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_digit()));
+    if dashed_folio || page_label {
+        ""
+    } else {
+        kept
+    }
+}
+
+fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
+    let mut cleaned = line.to_string();
+    for phrase in ["(in either order)", "(either order)", "(in any order)", "in either order", "in any order"] {
+        while let Some(start) = cleaned.to_ascii_lowercase().find(phrase) {
+            cleaned.replace_range(start..start + phrase.len(), " ");
+        }
+    }
+    // Separate `1B,2C`, but keep the thousands separator of `1,500`.
+    let chars = cleaned.chars().collect::<Vec<_>>();
+    let mut spaced = String::with_capacity(cleaned.len());
+    for (index, ch) in chars.iter().enumerate() {
+        match ch {
+            ';' | '；' => spaced.push(' '),
+            ',' | '，' => {
+                let thousands = index > 0
+                    && chars[index - 1].is_ascii_digit()
+                    && chars.len() > index + 3
+                    && chars[index + 1..index + 4].iter().all(char::is_ascii_digit)
+                    && !chars.get(index + 4).is_some_and(char::is_ascii_digit);
+                spaced.push(*ch);
+                if !thousands {
+                    spaced.push(' ');
+                }
+            }
+            _ => spaced.push(*ch),
+        }
+    }
+    let mut line_start = true;
+    for word in spaced.split_whitespace() {
+        // `1.B`, `1、B`, `1)TRUE` are a number and an answer.
+        let digits = word.chars().take_while(char::is_ascii_digit).count();
+        let mut parts = vec![word];
+        if (1..=3).contains(&digits) {
+            if let Some(delimiter) = word[digits..].chars().next() {
+                let after = digits + delimiter.len_utf8();
+                if matches!(delimiter, '.' | ')' | '、' | ':' | '：' | '．')
+                    && word[after..].starts_with(|ch: char| !ch.is_ascii_digit())
+                {
+                    parts = vec![&word[..after], &word[after..]];
+                }
+            }
+        }
+        for part in parts {
+            tokens.push(Token {
+                text: part.to_string(),
+                line: line_index,
+                line_start,
+            });
+            line_start = false;
+        }
+    }
+}
+
+fn question_number_of(text: &str) -> Option<u32> {
+    if text.is_empty() || text.len() > 3 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|number| (1..=200).contains(number))
+}
+
+fn marker_core(text: &str) -> (&str, bool) {
+    let trimmed = text.trim_end_matches(',');
+    let core = trimmed.trim_end_matches(|ch: char| matches!(ch, '.' | ')' | '、' | ':' | '：' | '．'));
+    let delimited = core.len() < trimmed.len();
+    let core = core.trim_start_matches(['(', 'Q', 'q']);
+    (core, delimited)
+}
+
+/// A question number, a range (`1-5`, `1 to 5`) or a pair (`23&24`, `23/24`,
+/// `23 and 24`) starting at `index`.
+fn marker_at(tokens: &[Token], index: usize) -> Option<Marker> {
+    let (core, delimited) = marker_core(&tokens[index].text);
+    let span = |first: u32, last: u32, pair: bool| {
+        let valid = if pair {
+            last == first + 1
+        } else {
+            last > first && last - first <= 13
+        };
+        valid.then(|| (first..=last).collect::<Vec<_>>())
+    };
+    for (separator, pair) in [('-', false), ('–', false), ('—', false), ('~', false), ('&', true), ('/', true)] {
+        if let Some((left, right)) = core.split_once(separator) {
+            let numbers = span(question_number_of(left)?, question_number_of(right)?, pair)?;
+            return Some(Marker { numbers, width: 1, delimited });
+        }
+    }
+    let first = question_number_of(core)?;
+    if let (Some(joiner), Some(last)) = (tokens.get(index + 1), tokens.get(index + 2)) {
+        let pair = matches!(joiner.text.to_ascii_lowercase().as_str(), "&" | "and" | "/");
+        let range = matches!(joiner.text.to_ascii_lowercase().as_str(), "-" | "–" | "—" | "to" | "~");
+        if (pair || range) && !delimited {
+            let (last_core, last_delimited) = marker_core(&last.text);
+            if let Some(numbers) =
+                question_number_of(last_core).and_then(|last| span(first, last, pair))
+            {
+                return Some(Marker { numbers, width: 3, delimited: last_delimited });
+            }
+        }
+    }
+    Some(Marker { numbers: vec![first], width: 1, delimited })
+}
+
+/// An answer drawn from a closed vocabulary is complete on its own, so a number
+/// after it starts the next entry rather than continuing this one.
+fn is_closed_answer(value: &str) -> bool {
+    let value = value.trim_matches(|ch: char| matches!(ch, '.' | ',' | ':' | ' '));
+    if value.len() == 1 && value.as_bytes()[0].is_ascii_uppercase() {
+        return true;
+    }
+    matches!(
+        value.to_ascii_uppercase().as_str(),
+        "TRUE" | "FALSE" | "YES" | "NO" | "NOT GIVEN" | "NOTGIVEN" | "NG" | "对" | "错" | "未提及"
+            | "II" | "III" | "IV" | "VI" | "VII" | "VIII" | "IX" | "XI" | "XII"
+    ) || matches!(value, "i" | "v" | "x")
+}
+
+/// Words that are normally followed by a number inside an answer.
+fn takes_a_number(word: &str) -> bool {
+    matches!(
+        word.to_ascii_lowercase().trim_end_matches('.'),
+        "room" | "flat" | "number" | "no" | "gate" | "platform" | "bus" | "route" | "unit"
+            | "block" | "floor" | "level" | "apartment" | "house" | "page" | "chapter" | "zone"
+    )
+}
+
+fn joined(value: &[&str]) -> String {
+    value
+        .join(" ")
+        .trim_start_matches(|ch: char| matches!(ch, ':' | '：' | '-' | '–' | ' '))
+        .trim_end_matches(|ch: char| matches!(ch, '.' | ',' | ':' | ' '))
+        .to_string()
+}
+
+/// Splits the answer of a range or pair into one answer per number, or `None`
+/// when the text does not clearly contain that many.
+fn split_group_value(value: &str, count: usize) -> Option<Vec<String>> {
+    let letters = value.trim_end_matches('.');
+    if letters.len() == count && letters.bytes().all(|byte| (b'A'..=b'N').contains(&byte)) {
+        return Some(letters.chars().map(|ch| ch.to_string()).collect());
+    }
+    let words = value
+        .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '/' | '&'))
+        .filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("and"))
+        .collect::<Vec<_>>();
+    let mut items = Vec::new();
+    let mut index = 0;
+    while index < words.len() {
+        if words[index].eq_ignore_ascii_case("not")
+            && words.get(index + 1).is_some_and(|next| next.eq_ignore_ascii_case("given"))
+        {
+            items.push("NOT GIVEN".to_string());
+            index += 2;
+        } else {
+            items.push(words[index].to_string());
+            index += 1;
+        }
+    }
+    if items.len() == count && items.iter().all(|item| is_closed_answer(item)) {
+        return Some(items);
+    }
+    let pieces = value
+        .split(|ch: char| matches!(ch, ',' | '/' | '&'))
+        .map(str::trim)
+        .filter(|piece| !piece.is_empty())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    (pieces.len() == count).then_some(pieces)
+}
+
+fn parse_segment(tokens: &[Token], result: &mut ParsedAnswerKey) {
+    let mut accepted = std::collections::BTreeSet::<u32>::new();
+    let mut numbers: Vec<u32> = Vec::new();
+    let mut value: Vec<&str> = Vec::new();
+    let mut closed_off = false;
+    let mut skipped_line = None;
+    let later = |from: usize, number: u32| {
+        tokens[from.min(tokens.len())..]
+            .iter()
+            .position(|token| question_number_of(marker_core(&token.text).0) == Some(number))
+            .map(|offset| from + offset)
+    };
+    let flush = |numbers: &[u32], value: &[&str], result: &mut ParsedAnswerKey| {
+        let text = joined(value);
+        if numbers.is_empty() || text.is_empty() {
+            return;
+        }
+        let answers = if numbers.len() == 1 {
+            vec![text]
+        } else {
+            match split_group_value(&text, numbers.len()) {
+                Some(answers) => answers,
+                None => return,
+            }
+        };
+        for (number, answer) in numbers.iter().zip(answers) {
+            match result.entries.get(number) {
+                Some(existing) if !existing.eq_ignore_ascii_case(&answer) => {
+                    result.conflicts.insert(*number);
+                }
+                Some(_) => {}
+                None => {
+                    result.entries.insert(*number, answer);
+                }
+            }
+        }
+    };
+    let mut index = 0;
+    while index < tokens.len() {
+        let token = &tokens[index];
+        if let Some(marker) = marker_at(tokens, index) {
+            let number = marker.numbers[0];
+            let next = tokens.get(index + marker.width);
+            let current = numbers.last().copied();
+            let is_anchor = match current {
+                None => token.line_start && next.is_some(),
+                Some(current) if value.is_empty() => {
+                    number == current + 1 && (marker.delimited || marker.numbers.len() > 1)
+                }
+                Some(current) => {
+                    // `Room 12  12 cash`, but not `1990  3  3 weeks`.
+                    let repeats = next.and_then(|next| question_number_of(&next.text))
+                        == Some(number)
+                        && value.last().is_some_and(|word| takes_a_number(word));
+                    let in_reach = number > current && number <= current + 10;
+                    !repeats
+                        && if marker.numbers.len() > 1 {
+                            number > current && next.is_some()
+                        } else if number == current + 1 {
+                            // `11 Room 12  12 cash`: the first 12 is part of the answer.
+                            token.line_start
+                                || later(index + 1, number).map_or(true, |again| {
+                                    again == index + 1
+                                        || later(index + 1, number + 1)
+                                            .is_some_and(|after| after < again)
+                                })
+                        } else {
+                            (in_reach && (marker.delimited || token.line_start) && next.is_some())
+                                // Row-major tables: `1 TRUE  14 vii / 2 FALSE  15 ii`.
+                                || (number > 1
+                                    && accepted.contains(&(number - 1))
+                                    && !accepted.contains(&number))
+                                || (number > current
+                                    && later(index + 1, current + 1).is_some()
+                                    && later(index + 1, number + 1).is_some())
+                                || (number > current
+                                    && number <= 60
+                                    && next.is_some()
+                                    && is_closed_answer(&joined(&value)))
+                                || (number == 1 && token.line_start && later(index + 1, 2).is_some())
+                        }
+                }
+            };
+            if is_anchor {
+                flush(&numbers, &value, result);
+                accepted.extend(marker.numbers.iter().copied());
+                index += marker.width;
+                numbers = marker.numbers;
+                value.clear();
+                closed_off = false;
+                continue;
+            }
+        }
+        if !numbers.is_empty() && !closed_off && skipped_line != Some(token.line) {
+            // A following line continues an answer only when it reads like a
+            // wrap; otherwise it is a footer or other page text.
+            if token.line_start && !value.is_empty() {
+                let line_words = tokens[index..]
+                    .iter()
+                    .take_while(|other| other.line == token.line)
+                    .count();
+                let so_far = joined(&value);
+                let wraps = line_words <= 4
+                    && !is_closed_answer(&so_far)
+                    && token.text.starts_with(|ch: char| ch.is_lowercase() || matches!(ch, '(' | '/'));
+                let filling_group =
+                    numbers.len() > 1 && split_group_value(&so_far, numbers.len()).is_none();
+                if !wraps && !filling_group {
+                    closed_off = true;
+                    skipped_line = Some(token.line);
+                    index += 1;
+                    continue;
+                }
+            }
+            value.push(token.text.as_str());
+        }
+        index += 1;
+    }
+    flush(&numbers, &value, result);
+}
+
+/// Reads answer-key text laid out as lines, columns, row-major tables, ranges
+/// (`1-5 ABCDE`) or pairs (`23&24 B D`). Question numbers and their ordering
+/// decide where one answer ends, so `20 miles` or `Room 12` stay whole.
+pub(crate) fn parse_answer_key_text(text: &str) -> ParsedAnswerKey {
+    let mut result = ParsedAnswerKey::default();
+    let mut tokens = Vec::new();
+    for (line_index, raw) in text.lines().enumerate() {
+        let mut line = strip_line_noise(raw);
+        if line.is_empty() {
+            continue;
+        }
+        if is_subheading_line(line) {
+            // A new test or passage restarts the numbering evidence.
+            parse_segment(&tokens, &mut result);
+            tokens.clear();
+            continue;
+        }
+        if let Some(rest) = after_answer_heading(line) {
+            line = rest;
+        }
+        push_line_tokens(line, line_index, &mut tokens);
+    }
+    parse_segment(&tokens, &mut result);
+    result
+}
+
+fn raw_block_text(block: &Value) -> String {
+    block
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| crate::authoring_pipeline::dynamic_block_text(block))
+}
+
+fn is_answer_like_block(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let instruction = [
+        "choose ", "write ", "complete ", "answer sheet", "do the following", "you should spend",
+        "label the", "look at the", "answer the question", "which paragraph",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    // A block with answer blanks is a question, never a key row.
+    let blanks = text.contains("__") || text.contains("......") || text.contains("……");
+    if instruction || blanks {
+        return false;
+    }
+    let words = text.split_whitespace().count();
+    text.lines()
+        .all(|line| line.split_whitespace().count() <= 8 && !line.trim_end().ends_with('?'))
+        || words <= 4 * parse_answer_key_text(text).entries.len() + 6
+}
+
+/// Marks the blocks that follow an answer heading (PDF rows are often separate
+/// blocks) as answers, up to the next passage or question instruction.
+pub(crate) fn mark_answer_section(blocks: &mut [Value]) {
+    let mut start = 0;
+    while start < blocks.len() {
+        let heading = raw_block_text(&blocks[start]);
+        if !heading.lines().next().is_some_and(is_answer_heading_line) {
+            start += 1;
+            continue;
+        }
+        let mut end = start + 1;
+        let mut last_strong = start;
+        let mut awaiting_value = false;
+        while end < blocks.len() {
+            let text = raw_block_text(&blocks[end]);
+            if !is_answer_like_block(&text) {
+                break;
+            }
+            // `5．surveyor`, `1-4 TRUE, …`, or a bare `7` whose answer follows.
+            let numbered = !is_subheading_line(&text)
+                && text
+                    .trim_start_matches(['(', 'Q', 'q'])
+                    .starts_with(|ch: char| ch.is_ascii_digit());
+            if numbered || awaiting_value || is_closed_answer(&text) {
+                last_strong = end;
+            }
+            awaiting_value = numbered && text.chars().all(|ch| !ch.is_alphabetic());
+            end += 1;
+        }
+        let section = blocks[start..=last_strong]
+            .iter()
+            .map(raw_block_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let explicit = heading.to_ascii_lowercase().contains("answer key") || heading.contains("参考答案");
+        if explicit || parse_answer_key_text(&section).entries.len() >= 2 {
+            for block in &mut blocks[start..=last_strong] {
+                block["roleHint"] = json!("answer");
+            }
+            start = last_strong;
+        }
+        start += 1;
     }
 }
 
@@ -241,4 +836,164 @@ mod tests {
             json!({"kind":"text","values":["eggs"],"normalization":"ielts_default"})
         );
     }
+
+    fn parsed(text: &str) -> Vec<(u32, String)> {
+        parse_answer_key_text(text).entries.into_iter().collect()
+    }
+
+    fn expect(text: &str, answers: &[(u32, &str)]) {
+        let expected = answers
+            .iter()
+            .map(|(number, answer)| (*number, answer.to_string()))
+            .collect::<Vec<_>>();
+        assert_eq!(parsed(text), expected, "input: {text:?}");
+    }
+
+    #[test]
+    fn ranges_and_pairs_are_expanded() {
+        let abcde: &[(u32, &str)] = &[(1, "A"), (2, "B"), (3, "C"), (4, "D"), (5, "E")];
+        expect("1-5 ABCDE", abcde);
+        expect("1-5: A B C D E", abcde);
+        expect("Answers\n1\u{2013}5\nA\nB\nC\nD\nE", abcde);
+        expect("23&24 B D", &[(23, "B"), (24, "D")]);
+        expect("22 cat\n23/24 B, D (in either order)", &[(22, "cat"), (23, "B"), (24, "D")]);
+        expect("23 and 24 B D", &[(23, "B"), (24, "D")]);
+        // Not enough letters: nothing is guessed for either number.
+        expect("22 x\n23&24 B", &[(22, "x")]);
+    }
+
+    #[test]
+    fn delimited_numbers_and_skipped_numbers_split_answers() {
+        expect("1.B 2.C", &[(1, "B"), (2, "C")]);
+        expect("1\u{3001}B 2\u{3001}C", &[(1, "B"), (2, "C")]);
+        expect("1 TRUE 3 FALSE", &[(1, "TRUE"), (3, "FALSE")]);
+        expect(
+            "1 TRUE 14 vii\n2 FALSE 15 ii",
+            &[(1, "TRUE"), (2, "FALSE"), (14, "vii"), (15, "ii")],
+        );
+        expect("1 TRUE 14 vii 2 FALSE", &[(1, "TRUE"), (2, "FALSE"), (14, "vii")]);
+        expect("1\nTRUE\n2\nNOT GIVEN", &[(1, "TRUE"), (2, "NOT GIVEN")]);
+    }
+
+    #[test]
+    fn numbers_inside_answers_stay_with_their_question() {
+        expect("1 20 miles 2 1990 3 3 weeks", &[(1, "20 miles"), (2, "1990"), (3, "3 weeks")]);
+        expect("11 Room 12 12 cash", &[(11, "Room 12"), (12, "cash")]);
+        expect("12 1,500\n13 24/7", &[(12, "1,500"), (13, "24/7")]);
+        expect("3 about 4 weeks 4 cash", &[(3, "about 4 weeks"), (4, "cash")]);
+    }
+
+    #[test]
+    fn footers_are_not_absorbed_into_the_last_answer() {
+        expect("39 river\n40 bridge\n\u{5173}\u{6ce8}\u{516c}\u{4f17}\u{53f7}IELTS", &[(39, "river"), (40, "bridge")]);
+        expect("40 bridge \u{516c}\u{4f17}\u{53f7}: abc", &[(40, "bridge")]);
+        expect("40 bridge\nPage 7\nIELTS Practice Tests 12", &[(40, "bridge")]);
+        expect("40 a large number\nof birds", &[(40, "a large number of birds")]);
+    }
+
+    #[test]
+    fn several_tests_keep_the_first_set_and_report_the_conflict() {
+        let key = parse_answer_key_text("Test 1\n1 A\n2 B\nTest 2\n1 C\n2 B");
+        assert_eq!(key.entries[&1], "A");
+        assert_eq!(key.conflicts.into_iter().collect::<Vec<_>>(), vec![1]);
+        let merged = parse_answer_key_text("Passage 1\n1 A\nPassage 2\n14 B");
+        assert_eq!(merged.entries.len(), 2);
+        assert!(merged.conflicts.is_empty());
+    }
+
+    #[test]
+    fn answer_section_covers_rows_split_from_the_heading() {
+        let mut blocks = vec![
+            json!({"text":"Questions 1-2 Do the following statements agree?"}),
+            json!({"text":"1 The sea rose."}),
+            json!({"text":"\u{53c2}\u{8003}\u{7b54}\u{6848}"}),
+            json!({"text":"1"}),
+            json!({"text":"TRUE"}),
+            json!({"text":"2"}),
+            json!({"text":"river bank"}),
+            json!({"text":"READING PASSAGE 2"}),
+            json!({"text":"Tea has been drunk for thousands of years and it is now the most popular drink in many countries around the world."}),
+        ];
+        mark_answer_section(&mut blocks);
+        let marked = blocks
+            .iter()
+            .map(|block| block["roleHint"] == "answer")
+            .collect::<Vec<_>>();
+        assert_eq!(marked, vec![false, false, true, true, true, true, true, false, false]);
+    }
+
+    #[test]
+    fn answer_section_keeps_full_width_numbered_rows() {
+        let mut blocks = ["参考答案", "1-4 TRUE, NOT GIVEN, TRUE, FALSE", "5．surveyor", "6．pollination"]
+            .map(|text| json!({"text": text}))
+            .to_vec();
+        mark_answer_section(&mut blocks);
+        assert!(blocks.iter().all(|block| block["roleHint"] == "answer"));
+    }
+
+    #[test]
+    fn blank_rows_after_a_key_are_not_answers() {
+        let mut blocks = ["Answers 1 A 2 C", "6 ___ 7 ___ 8 ___"]
+            .map(|text| json!({"text": text}))
+            .to_vec();
+        mark_answer_section(&mut blocks);
+        assert!(blocks[1]["roleHint"] != "answer");
+    }
+
+    #[test]
+    fn instructions_mentioning_answers_are_not_an_answer_section() {
+        for text in [
+            "Write your answers in boxes 1-5 on your answer sheet.",
+            "answers in boxes 1-5 on your answer sheet.",
+            "Key",
+            "Key findings of the study",
+        ] {
+            let mut blocks = vec![
+                json!({"text": text}),
+                json!({"text":"1 The sea rose."}),
+            ];
+            mark_answer_section(&mut blocks);
+            assert!(blocks.iter().all(|block| block["roleHint"] != "answer"), "{text}");
+        }
+    }
+
+    #[test]
+    fn abbreviated_truth_answers_use_the_groups_fixed_set() {
+        let tfng = ["TRUE", "FALSE", "NOT GIVEN"].map(String::from);
+        let ynng = ["YES", "NO", "NOT GIVEN"].map(String::from);
+        let label = |raw: &str, set: &[String]| {
+            let answers = Map::from_iter([("q1".to_string(), json!(raw))]);
+            answer_value_for_slot_with_option_labels(&answers, "q1", 1, set)
+        };
+        for (raw, set, expected) in [
+            ("T", &tfng, "TRUE"),
+            ("f", &tfng, "FALSE"),
+            ("NG", &tfng, "NOT GIVEN"),
+            ("NOTGIVEN", &ynng, "NOT GIVEN"),
+            ("Not Given", &ynng, "NOT GIVEN"),
+            ("Y", &ynng, "YES"),
+            ("N", &ynng, "NO"),
+            ("\u{5bf9}", &tfng, "TRUE"),
+            ("\u{9519}", &ynng, "NO"),
+            ("\u{672a}\u{63d0}\u{53ca}", &tfng, "NOT GIVEN"),
+        ] {
+            assert_eq!(label(raw, set)["labels"], json!([expected]), "{raw}");
+        }
+        // `N` in a TRUE/FALSE group is ambiguous and stays visibly out of bank.
+        assert_eq!(label("N", &tfng)["labels"], json!(["N"]));
+    }
+
+    #[test]
+    fn printed_alternatives_become_separate_accepted_values() {
+        let values = |raw: &str| expand_text_alternatives(raw);
+        assert_eq!(values("colour/color"), ["colour", "color"]);
+        assert_eq!(values("(the) library"), ["the library", "library"]);
+        assert_eq!(values("book(s)"), ["books", "book"]);
+        assert_eq!(values("bus or train"), ["bus", "train"]);
+        assert_eq!(values("car park / parking lot"), ["car park", "parking lot"]);
+        for literal in ["24/7", "km/h", "12/5", "and/or", "more or less", "(1990)"] {
+            assert_eq!(values(literal), [literal]);
+        }
+    }
 }
+

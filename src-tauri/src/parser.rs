@@ -113,6 +113,16 @@ fn looks_like_answer_key_block(text: &str) -> bool {
         if answer.trim().is_empty() || answer_word_count > 6 || answer.contains('?') {
             return false;
         }
+        // `14 Paragraph A` and `8 The ____ rose` are questions, not answers.
+        let lower = answer.to_ascii_lowercase();
+        if lower.starts_with("paragraph ")
+            || lower.starts_with("section ")
+            || lower.contains("__")
+            || lower.contains("...")
+            || lower.contains('…')
+        {
+            return false;
+        }
         answer_lines += 1;
     }
     total_lines >= 2 && answer_lines == total_lines
@@ -2913,6 +2923,14 @@ mod tests {
             role_hint_for_text("Complete the notes below."),
             Some("question")
         );
+    }
+
+    #[test]
+    fn short_question_lists_are_not_answer_keys() {
+        use super::looks_like_answer_key_block;
+        assert!(!looks_like_answer_key_block("14 Paragraph A\n15 Paragraph B"));
+        assert!(!looks_like_answer_key_block("8 The ______ rose\n9 A new ....."));
+        assert!(looks_like_answer_key_block("1 TRUE\n2 river bank"));
     }
 
     #[test]
