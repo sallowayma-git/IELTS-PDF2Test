@@ -900,6 +900,11 @@ fn is_dynamic_short_prose_passage_block(block: &Value) -> bool {
 
 fn is_substantive_dynamic_passage_block(block: &Value) -> bool {
     let text = dynamic_block_text(block);
+    // A numbered gap (`1 ______`) marks question content, e.g. a table cell,
+    // however prose-like the rest of the text is.
+    if find_dynamic_numbered_blank_marker_in_range(&text, 1, 40, 0).is_some() {
+        return false;
+    }
     if dynamic_block_role(block) == "passage" {
         return !is_dynamic_question_block(block)
             && !is_dynamic_answer_block(block)
@@ -3671,13 +3676,32 @@ fn dynamic_completion_final_gap_task_end(kind: &str, blocks: &[Value]) -> Option
     if !is_dynamic_completion_kind(kind) {
         return None;
     }
-    let (_, final_number) = blocks
+    let (first_number, final_number) = blocks
         .iter()
         .find_map(|block| detect_dynamic_question_heading_range(&dynamic_block_text(block)))?;
-    let (marker_index, marker_end) = blocks.iter().enumerate().find_map(|(index, block)| {
-        find_dynamic_numbered_blank_marker(&dynamic_block_text(block), final_number, 0)
-            .map(|(_, marker_end)| (index, marker_end))
-    })?;
+    let (mut marker_index, mut marker_end) =
+        blocks.iter().enumerate().find_map(|(index, block)| {
+            find_dynamic_numbered_blank_marker(&dynamic_block_text(block), final_number, 0)
+                .map(|(_, marker_end)| (index, marker_end))
+        })?;
+    // A table read column by column prints earlier gaps after the final one.
+    if let Some((index, end)) = blocks
+        .iter()
+        .enumerate()
+        .skip(marker_index + 1)
+        .filter_map(|(index, block)| {
+            find_dynamic_numbered_blank_marker_in_range(
+                &dynamic_block_text(block),
+                first_number,
+                final_number,
+                0,
+            )
+            .map(|(_, end)| (index, end))
+        })
+        .last()
+    {
+        (marker_index, marker_end) = (index, end);
+    }
 
     let marker_text = dynamic_block_text(&blocks[marker_index]);
     let mut task_end = marker_index + 1;
@@ -14489,5 +14513,21 @@ mod tests {
             .warnings
             .iter()
             .any(|warning| warning == QUESTION_RANGE_EXPANDED_FROM_SOURCE_ANCHORS));
+    }
+
+    #[test]
+    fn column_major_table_gaps_after_the_final_one_stay_in_the_completion_task() {
+        let blocks = [
+            "Questions 1-4",
+            "a 3 ______ taste; resists 4 ______",
+            "flour and water colonised by 1 ______ yeasts and many other things",
+            "bought in 2 ______",
+        ]
+        .map(|text| json!({ "text": text }));
+        assert_eq!(
+            dynamic_completion_final_gap_task_end("table_completion", &blocks),
+            Some(4)
+        );
+        assert!(!is_substantive_dynamic_passage_block(&blocks[2]));
     }
 }
