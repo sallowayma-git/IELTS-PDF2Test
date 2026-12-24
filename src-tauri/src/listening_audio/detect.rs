@@ -116,7 +116,7 @@ pub(crate) fn detect_text_modality(text: &str) -> (String, Vec<String>) {
 }
 
 fn first_page_pdf_text(path: &Path) -> Option<String> {
-    let pages = pdf_extract::extract_text_by_pages(path).ok()?;
+    let pages = crate::pdf_geometry::extract_text_by_pages_guarded(path).ok()?;
     pages.into_iter().find(|page| !page.trim().is_empty())
 }
 

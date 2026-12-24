@@ -308,7 +308,7 @@ pub(crate) fn plan_at_root(root: &Path, input: PlanInput) -> CommandResult<PlanR
             let mut warnings = vec![
                 "粗切结果可人工调整；未知页面和原始 PDF 会保留，分类不确定不阻止建立题稿。".into(),
             ];
-            let texts = pdf_extract::extract_text_by_pages(&file.path).unwrap_or_default();
+            let texts = crate::pdf_geometry::extract_text_by_pages_guarded(&file.path).unwrap_or_default();
             let mut sections = if input.skip_classification {
                 Vec::new()
             } else {
@@ -539,7 +539,7 @@ fn import_writing(
         &job_dir(root, &source_job.job_id).join(super::commands::CLOUD_TOKEN_BUDGET_FILE),
         &json!({"tokenBudget":plan.cloud_token_budget}),
     )?;
-    let text = pdf_extract::extract_text(pdf).unwrap_or_default();
+    let text = crate::pdf_geometry::extract_text_by_pages_guarded(pdf).unwrap_or_default().join("\n");
     let mut tasks = local_writing_tasks(&text);
     let mut warnings = Vec::new();
     if use_ai && plan.cloud_enabled {
