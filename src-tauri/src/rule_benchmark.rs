@@ -63,20 +63,38 @@ const HOLDOUT_FLOORS: &[(&str, usize)] = &[
     ("task_type", 56),
 ];
 
-/// Third set, first scored after the engine work was finished (57/201 answers).
+/// Third set, first scored after the engine work was finished (57/201 answers);
+/// it guided the structural inference that followed.
 const BLIND2_FLOORS: &[(&str, usize)] = &[
-    ("answers", 57),
-    ("group_found", 32),
-    ("key_not_leaked", 13),
-    ("no_spurious_groups", 15),
-    ("noise_free", 0),
-    ("option_labels", 9),
-    ("passage_clean", 9),
-    ("passage_text", 26),
+    ("answers", 200),
+    ("group_found", 43),
+    ("key_not_leaked", 18),
+    ("no_spurious_groups", 18),
+    ("noise_free", 1),
+    ("option_labels", 22),
+    ("passage_clean", 13),
+    ("passage_text", 30),
     ("pipeline", 18),
-    ("question_count", 31),
-    ("question_text", 153),
-    ("task_type", 22),
+    ("question_count", 43),
+    ("question_text", 217),
+    ("task_type", 43),
+];
+
+/// Fourth set: scored once, never used to change the engine. Its misses are
+/// known gaps, not accepted behaviour.
+const BLIND3_FLOORS: &[(&str, usize)] = &[
+    ("answers", 156),
+    ("group_found", 38),
+    ("key_not_leaked", 20),
+    ("no_spurious_groups", 19),
+    ("noise_free", 0),
+    ("option_labels", 15),
+    ("passage_clean", 16),
+    ("passage_text", 41),
+    ("pipeline", 24),
+    ("question_count", 37),
+    ("question_text", 193),
+    ("task_type", 34),
 ];
 
 #[derive(Deserialize)]
@@ -558,6 +576,11 @@ fn rule_engine_recognition_holdout() {
 #[test]
 fn rule_engine_recognition_blind2() {
     run_set("rule-blind2", BLIND2_FLOORS);
+}
+
+#[test]
+fn rule_engine_recognition_blind3() {
+    run_set("rule-blind3", BLIND3_FLOORS);
 }
 
 fn run_set(set: &str, floors: &[(&str, usize)]) {

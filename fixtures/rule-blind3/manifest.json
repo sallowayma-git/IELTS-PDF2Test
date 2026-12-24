@@ -1,0 +1,1454 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "file": "p01-tfng-no-heading-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "FALSE",
+    "5": "TRUE",
+    "6": "NOT GIVEN"
+   },
+   "snippets": [
+    "Some urban hedgehog populations are not falling.",
+    "Hedgehogs rarely move far from their nest at night.",
+    "Most householders have already made holes in their fences.",
+    "Milk is a suitable drink for hedgehogs.",
+    "Deaths on roads are concentrated in particular kinds of place.",
+    "Hedgehogs prefer caterpillars to any other food."
+   ],
+   "passageSnippets": [
+    "that the hedgehog has declined sharply in",
+    "remain a serious problem. Researchers have found"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "2 FALSE",
+    "3 NOT GIVEN",
+    "4 FALSE",
+    "5 TRUE",
+    "6 NOT GIVEN"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p02-mcq-explained.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "B",
+    "3": "A",
+    "4": "C"
+   },
+   "snippets": [
+    "What mainly makes black tea different from green tea?",
+    "the month of picking",
+    "One advantage of tea bricks was that they",
+    "weighed almost nothing.",
+    "The first tea bags were intended to be",
+    "sold as gifts.",
+    "Why is the best tea still picked by hand?",
+    "Machines cannot select the right leaves."
+   ],
+   "passageSnippets": [
+    "tea comes from a single species of",
+    "picking of the finest grades is still"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. B (see the first paragraph on processing)",
+    "2. B (the text says bricks sometimes served as money)",
+    "3. A (buyers were expected to empty the pouch)",
+    "4. C (a bud and an old leaf look alike to a machine)"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p03-headings-capitals.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii"
+     ]
+    }
+   ],
+   "answers": {
+    "14": [
+     "ii"
+    ],
+    "15": [
+     "i"
+    ],
+    "16": [
+     "iv"
+    ],
+    "17": [
+     "v"
+    ],
+    "18": [
+     "vi"
+    ],
+    "19": [
+     "iii"
+    ]
+   },
+   "snippets": [
+    "A public test of safety",
+    "A change in which floors were prized",
+    "Music for nervous riders"
+   ],
+   "passageSnippets": [
+    "by animals or water have raised heavy",
+    "have gone further and removed the rope"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "14. II",
+    "15. I",
+    "16. IV",
+    "17. V",
+    "18. VI",
+    "19. III"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p04-which-paragraph.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "B",
+    "2": "E",
+    "3": "A",
+    "4": "F",
+    "5": "C"
+   },
+   "snippets": [
+    "gives examples of objects found in good condition",
+    "mentions a plant that stores a great deal of water",
+    "states how quickly the material accumulates",
+    "advises patience when assessing results",
+    "explains a consequence of letting air in"
+   ],
+   "passageSnippets": [
+    "where waterlogged soil prevents dead plants from",
+    "slow, and ecologists warn that a restored"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 B,  2 E,  3 A,  4 F,  5 C"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p05-features-table-key.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 8,
+     "end": 12,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "8": "B",
+    "9": "A",
+    "10": "C",
+    "11": "B",
+    "12": "A"
+   },
+   "snippets": [
+    "flowers on the vine",
+    "freshly picked pods",
+    "It has no smell at this point.",
+    "It is open for just one morning.",
+    "It accounts for the greater part of sales.",
+    "It needs to be treated with heat and then dried.",
+    "It has to be pollinated by a person."
+   ],
+   "passageSnippets": [
+    "the seed pod of a climbing orchid",
+    "flavouring sold today is made in factories."
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "8 B",
+    "9 A",
+    "10 C",
+    "11 B",
+    "12 A"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p06-endings.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "matching_sentence_endings",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "D",
+    "2": "A",
+    "3": "F",
+    "4": "B"
+   },
+   "snippets": [
+    "Tracking equipment has revealed that",
+    "Repairs to old buildings can",
+    "Special hollow bricks",
+    "In bad weather young swifts",
+    "remove places where the birds breed.",
+    "attract fewer insects.",
+    "must be cleaned every spring."
+   ],
+   "passageSnippets": [
+    "swift spends almost its entire life in",
+    "or cold removes the insects, the chicks"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 - D",
+    "2 - A",
+    "3 - F",
+    "4 - B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p07-gaps-tfng-same-page.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": [
+     "twenty-five",
+     "25"
+    ],
+    "2": [
+     "nine",
+     "9"
+    ],
+    "3": "axe",
+    "4": "insulation",
+    "5": "FALSE",
+    "6": "TRUE",
+    "7": "NOT GIVEN"
+   },
+   "snippets": [
+    "The first harvest happens when the oak is roughly",
+    "Later harvests are",
+    "The tool used is a curved",
+    "Small leftover pieces become tiles and",
+    "Removing the bark usually kills the oak.",
+    "Stoppers bring in most of the money.",
+    "Eagles nest only in cork oaks."
+   ],
+   "passageSnippets": [
+    "the outer bark of an oak that"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. twenty-five / 25     2. nine / 9     3. axe     4. insulation",
+    "5. FALSE     6. TRUE     7. NOT GIVEN"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p08-summary.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 9,
+     "end": 13,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "9": "membrane",
+    "10": "electricity",
+    "11": "pumps",
+    "12": [
+     "brine",
+     "concentrated brine"
+    ],
+    "13": "seabed"
+   },
+   "snippets": [
+    "Salty water is pushed through a",
+    "which keeps the salt back."
+   ],
+   "passageSnippets": [
+    "boiled sea water and caught the steam",
+    "now dilute the brine before discharge, while"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "9  membrane",
+    "10  electricity",
+    "11  pumps",
+    "12  (concentrated) brine",
+    "13  seabed"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p09-summary-box.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "summary_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+     ]
+    }
+   ],
+   "answers": {
+    "27": "E",
+    "28": "A",
+    "29": "C",
+    "30": "D",
+    "31": "B"
+   },
+   "snippets": [
+    "Old measures varied, which helped some",
+    "shopkeepers",
+    "equator"
+   ],
+   "passageSnippets": [
+    "French Revolution a length called by one",
+    "the metre has been defined by how"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "27: E     28: A     29: C     30: D     31: B"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p10-table.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 6,
+     "taskType": "table_completion"
+    }
+   ],
+   "answers": {
+    "1": "chain",
+    "2": "farther",
+    "3": "raised",
+    "4": "quick",
+    "5": "bus",
+    "6": "racks"
+   },
+   "snippets": [
+    "Safety bicycle",
+    "need closely spaced stations",
+    "people ride because it is"
+   ],
+   "passageSnippets": [
+    "bicycle of the 1880s had two wheels",
+    "has opened hills and longer distances to"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "(1) chain     (2) farther     (3) raised",
+    "(4) quick     (5) bus     (6) racks"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p11-notes-short.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 5,
+     "end": 6,
+     "taskType": "short_answer"
+    }
+   ],
+   "answers": {
+    "1": "letters",
+    "2": "words",
+    "3": "joined",
+    "4": "fingers",
+    "5": [
+     "students",
+     "university students"
+    ],
+    "6": [
+     "date documents"
+    ]
+   },
+   "snippets": [
+    "children who write by hand recognise",
+    "laptop users recorded more",
+    "opinions differ about",
+    "too much pressure makes the",
+    "Who took part in the note-taking study?",
+    "What do historians use handwriting to do?"
+   ],
+   "passageSnippets": [
+    "practise forming letters by hand appear to",
+    "on handwriting to date documents, since the"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. letters  [paragraph 1]",
+    "2. words  [paragraph 2]",
+    "3. joined  [paragraph 3]",
+    "4. fingers  [paragraph 4]",
+    "5. (university) students  [paragraph 2]",
+    "6. date documents  [paragraph 5]"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p12-listening-part2.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 11,
+     "end": 14,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 15,
+     "end": 18,
+     "taskType": "plan_map_label_completion",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    }
+   ],
+   "answers": {
+    "11": "B",
+    "12": "A",
+    "13": "C",
+    "14": "C",
+    "15": "F",
+    "16": "C",
+    "17": "D",
+    "18": "G"
+   },
+   "snippets": [
+    "The arts centre was originally a",
+    "warehouse.",
+    "Members receive a discount on",
+    "parking.",
+    "The new studio will open in",
+    "summer.",
+    "Booking is essential for",
+    "the film club.",
+    "ticket desk",
+    "pottery room",
+    "library corner",
+    "snack bar"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "11. B",
+    "12. A",
+    "13. C",
+    "14. C",
+    "15. F",
+    "16. C",
+    "17. D",
+    "18. G"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "p13-listening-part1.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 8,
+     "taskType": "form_completion"
+    }
+   ],
+   "answers": {
+    "1": "Mercer",
+    "2": "Swan",
+    "3": "3",
+    "4": "mountain",
+    "5": "16th",
+    "6": "basket",
+    "7": "50",
+    "8": "station"
+   },
+   "snippets": [
+    "Customer:",
+    "Number of bikes:",
+    "helmets and a"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1  Mercer",
+    "2  Swan",
+    "3  3",
+    "4  mountain",
+    "5  16th",
+    "6  basket",
+    "7  50",
+    "8  station"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "f01-reading-full.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 7,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 8,
+     "end": 13,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 14,
+     "end": 19,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi",
+      "vii",
+      "viii",
+      "ix"
+     ]
+    },
+    {
+     "start": 20,
+     "end": 23,
+     "taskType": "note_completion"
+    },
+    {
+     "start": 24,
+     "end": 26,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    },
+    {
+     "start": 27,
+     "end": 31,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    },
+    {
+     "start": 32,
+     "end": 35,
+     "taskType": "yes_no_not_given"
+    },
+    {
+     "start": 36,
+     "end": 40,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "1": "FALSE",
+    "2": "TRUE",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "NOT GIVEN",
+    "6": "TRUE",
+    "7": "NOT GIVEN",
+    "8": "threads",
+    "9": "phosphorus",
+    "10": "seedlings",
+    "11": "nutrients",
+    "12": "seasons",
+    "13": "moulds",
+    "14": "ii",
+    "15": "i",
+    "16": "iv",
+    "17": "vi",
+    "18": "v",
+    "19": "iii",
+    "20": "boat",
+    "21": "tolls",
+    "22": "locks",
+    "23": "railways",
+    "24&25&26": [
+     "A",
+     "C",
+     "E"
+    ],
+    "27": "B",
+    "28": "C",
+    "29": "A",
+    "30": "D",
+    "31": "B",
+    "32": "YES",
+    "33": "NO",
+    "34": "NOT GIVEN",
+    "35": "YES",
+    "36": "snow",
+    "37": "downhill",
+    "38": "valley",
+    "39": "communities",
+    "40": "air"
+   },
+   "snippets": [
+    "A mushroom is the largest part of a fungus.",
+    "Some fungal threads supply trees with water.",
+    "Trees pay for this service with sugar.",
+    "Research fully confirms the idea of a forest internet.",
+    "Fungi that break down wood grow faster in summer.",
+    "Deep ploughing damages the threads.",
+    "Fungal packaging is cheaper than plastic.",
+    "Most of the organism is made of fine",
+    "Trees receive water and",
+    "Popular writers say old trees feed their",
+    "would remain trapped",
+    "Damaged fields may need several",
+    "The new material is shaped in",
+    "Paying for the new waterways",
+    "Overcoming the landscape",
+    "The design of the boats",
+    "a horse could move more by",
+    "investors hoped to earn regular",
+    "hills were climbed using",
+    "unused channels filled with silt after",
+    "stone bridges over valleys",
+    "water storage near high points",
+    "What is needed for a glacier to form?",
+    "snow that outlasts the summer",
+    "What gives a valley its curved form?",
+    "earthquakes",
+    "How is the condition of a glacier judged?",
+    "by its colour",
+    "What happens to summer water supply as the ice retreats?",
+    "It falls at once.",
+    "Why are ice cores valuable?",
+    "They preserve old air.",
+    "Pressure from above turns snow into ice.",
+    "Glaciers stay completely still.",
+    "Governments should build more dams to replace meltwater.",
+    "Cores tell us something about the past atmosphere.",
+    "A glacier grows when winter"
+   ],
+   "passageSnippets": [
+    "we see are only the fruit of",
+    "now growing fungal threads in moulds to",
+    "roads, moving coal overland was slow and",
+    "clearing them after the Second World War,",
+    "forms where more snow falls in winter",
+    "from the ice hold bubbles of ancient"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. FALSE        2. TRUE        3. TRUE",
+    "4. FALSE        5. NOT GIVEN        6. TRUE",
+    "7. NOT GIVEN        8. threads        9. phosphorus",
+    "10. seedlings        11. nutrients        12. seasons",
+    "13. moulds",
+    "14. ii        15. i        16. iv",
+    "17. vi        18. v        19. iii",
+    "20. boat        21. tolls        22. locks",
+    "23. railways        24, 25, 26. A, C, E",
+    "27. B        28. C        29. A",
+    "30. D        31. B        32. YES",
+    "33. NO        34. NOT GIVEN        35. YES",
+    "36. snow        37. downhill        38. valley",
+    "39. communities        40. air"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "f02-listening-full.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 10,
+     "taskType": "table_completion"
+    },
+    {
+     "start": 11,
+     "end": 16,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 17,
+     "end": 20,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+     ]
+    },
+    {
+     "start": 21,
+     "end": 24,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 25,
+     "end": 26,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 27,
+     "end": 30,
+     "taskType": "sentence_completion"
+    },
+    {
+     "start": 31,
+     "end": 40,
+     "taskType": "note_completion"
+    }
+   ],
+   "answers": {
+    "1": "Monday",
+    "2": "30",
+    "3": "mat",
+    "4": "55",
+    "5": "container",
+    "6": "Tuesday",
+    "7": "dictionary",
+    "8": "Saturday",
+    "9": "25",
+    "10": "gloves",
+    "11": "B",
+    "12": "C",
+    "13": "A",
+    "14": "B",
+    "15": "C",
+    "16": "B",
+    "17": "B",
+    "18": "C",
+    "19": "F",
+    "20": "E",
+    "21": "A",
+    "22": "C",
+    "23": "B",
+    "24": "A",
+    "25&26": [
+     "B",
+     "C"
+    ],
+    "27": "abstract",
+    "28": "alphabetical",
+    "29": "slides",
+    "30": "April",
+    "31": "sun",
+    "32": "rank",
+    "33": "cane",
+    "34": "wax",
+    "35": "unmanly",
+    "36": "ribs",
+    "37": "pocket",
+    "38": "nylon",
+    "39": "transport",
+    "40": "wind"
+   },
+   "snippets": [
+    "What to bring",
+    "Gardening",
+    "Spanish",
+    "The park was last redesigned",
+    "ten years ago.",
+    "The lake is closed because of",
+    "low water.",
+    "Dogs must be kept on a lead",
+    "near the playground.",
+    "The speaker recommends the walk through the",
+    "rose garden.",
+    "Guided tours leave from the",
+    "main gate.",
+    "This year's festival will feature",
+    "food stalls.",
+    "have a picnic",
+    "watch insects",
+    "north lawn",
+    "walled garden",
+    "pavilion",
+    "wetland deck",
+    "Maya's presentation will focus on",
+    "pricing.",
+    "Leo thinks their survey was",
+    "sent too late.",
+    "The lecturer suggests adding",
+    "more quotations.",
+    "They decide to meet again in the",
+    "computer room.",
+    "speaking to groups",
+    "using design software",
+    "The report must include a short",
+    "Sources should be listed in",
+    "Leo will prepare the",
+    "The deadline has moved to",
+    "first used as protection against the",
+    "carried by servants as a sign of",
+    "early frames were made of",
+    "waterproofed by coating the cloth with",
+    "in England men at first thought them",
+    "made them lighter",
+    "folding models fitted in a",
+    "modern canopies are usually",
+    "many are lost on public",
+    "designers now study how they behave in strong"
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "1 Monday",
+    "11 B",
+    "2 30",
+    "12 C",
+    "3 mat",
+    "13 A",
+    "4 55",
+    "14 B",
+    "5 container",
+    "15 C",
+    "6 Tuesday",
+    "16 B",
+    "7 dictionary",
+    "17 B",
+    "8 Saturday",
+    "18 C",
+    "9 25",
+    "19 F",
+    "10 gloves",
+    "20 E",
+    "21 A",
+    "32 rank",
+    "22 C",
+    "33 cane",
+    "23 B",
+    "34 wax",
+    "24 A",
+    "35 unmanly",
+    "25 & 26 B, C",
+    "36 ribs",
+    "27 abstract",
+    "37 pocket",
+    "28 alphabetical",
+    "38 nylon",
+    "29 slides",
+    "39 transport",
+    "30 April",
+    "40 wind",
+    "31 sun"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "c01-judge-choice-analysis-table.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "true_false_not_given"
+    },
+    {
+     "start": 5,
+     "end": 6,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "NOT GIVEN",
+    "4": "TRUE",
+    "5": "B",
+    "6": "C"
+   },
+   "snippets": [
+    "A dolphin breathes by choice.",
+    "Both halves of its brain sleep together.",
+    "Newborn calves sleep more than adults do.",
+    "Sensors are attached with small cups.",
+    "Which eye stays open?",
+    "the one linked to the waking half",
+    "Which birds are said to sleep with one eye open?",
+    "those that migrate"
+   ],
+   "passageSnippets": [
+    "cannot breathe without choosing to surface, so",
+    "also sleep with one eye open, especially"
+   ],
+   "forbidden": [
+    "晨光外语"
+   ],
+   "keyLines": [
+    "1 TRUE",
+    "2 FALSE",
+    "3 NOT GIVEN",
+    "4 TRUE",
+    "5 B",
+    "6 C"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "c02-summary-paragraph-analysis.pdf",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "matching_information",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    },
+    {
+     "start": 4,
+     "end": 7,
+     "taskType": "summary_completion"
+    }
+   ],
+   "answers": {
+    "1": "D",
+    "2": "B",
+    "3": "E",
+    "4": "stone",
+    "5": "gold",
+    "6": "copper",
+    "7": "green"
+   },
+   "snippets": [
+    "a competition that led to a discovery（　　）",
+    "a legal agreement about materials（　　）",
+    "a method of analysis that does no damage（　　）",
+    "The best blue was made from a"
+   ],
+   "passageSnippets": [
+    "painters the finest blue came from a",
+    "identify pigments by shining light on a"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. D　解析：巴黎某协会设立奖金。",
+    "2. B　解析：合同中规定了用量。",
+    "3. E　解析：用光照射即可。",
+    "4. stone　解析：见首段。",
+    "5. gold　解析：见首段末句。",
+    "6. copper　解析：见第三段。",
+    "7. green　解析：颜色发生变化。"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "c03-listening-handout.pdf",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "form_completion"
+    },
+    {
+     "start": 6,
+     "end": 8,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "Dalton",
+    "2": "double",
+    "3": "4",
+    "4": "7",
+    "5": "minibus",
+    "6": "B",
+    "7": "B",
+    "8": "C"
+   },
+   "snippets": [
+    "Breakfast served from",
+    "Airport transfer by",
+    "The guest would like a room",
+    "facing the garden.",
+    "She will pay",
+    "by card.",
+    "She asks the hotel to provide",
+    "a kettle."
+   ],
+   "passageSnippets": [],
+   "forbidden": [
+    "仅供本班使用"
+   ],
+   "keyLines": [
+    "1、Dalton     2、double     3、4     4、7",
+    "5、minibus     6、B     7、B     8、C"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d01-chinese-headings-fill.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "matching_headings",
+     "optionLabels": [
+      "i",
+      "ii",
+      "iii",
+      "iv",
+      "v",
+      "vi"
+     ]
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "sentence_completion"
+    }
+   ],
+   "answers": {
+    "1": "i",
+    "2": "ii",
+    "3": "iii",
+    "4": "iv",
+    "5": "sugar",
+    "6": "plough",
+    "7": "composted"
+   },
+   "snippets": [
+    "A trade between partners",
+    "Poisonous species",
+    "Cooking with mushrooms",
+    "Trees give the fungus",
+    "deeply damage the network",
+    "The packaging can be"
+   ],
+   "passageSnippets": [
+    "we see are only the fruit of",
+    "now growing fungal threads in moulds to"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. i",
+    "2. ii",
+    "3. iii",
+    "4. iv",
+    "5. sugar",
+    "6. plough",
+    "7. composted"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d02-mcq-autonumber.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "A",
+    "2": "B",
+    "3": "C",
+    "4": "D"
+   },
+   "snippets": [
+    "Before the safety catch, most people",
+    "preferred water power.",
+    "Otis showed his device by",
+    "having the rope severed.",
+    "Lifts led to upper rooms being",
+    "left empty.",
+    "Very tall buildings cause difficulty because",
+    "attendants are costly."
+   ],
+   "passageSnippets": [
+    "by animals or water have raised heavy",
+    "have gone further and removed the rope"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1) A",
+    "2) B",
+    "3) C",
+    "4) D"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d03-statements-in-table.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 5,
+     "taskType": "true_false_not_given"
+    }
+   ],
+   "answers": {
+    "1": "TRUE",
+    "2": "FALSE",
+    "3": "TRUE",
+    "4": "FALSE",
+    "5": "NOT GIVEN"
+   },
+   "snippets": [
+    "Swifts can sleep in flight.",
+    "They often rest on the ground to feed.",
+    "Roof repairs may be harming them.",
+    "Nest bricks must be replaced yearly.",
+    "Parents feed chicks more at dawn than at dusk."
+   ],
+   "passageSnippets": [
+    "swift spends almost its entire life in",
+    "or cold removes the insects, the chicks"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1 TRUE",
+    "2 FALSE",
+    "3 TRUE",
+    "4 FALSE",
+    "5 NOT GIVEN"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d04-table-and-questions-explained.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 4,
+     "taskType": "table_completion"
+    },
+    {
+     "start": 5,
+     "end": 7,
+     "taskType": "short_answer"
+    }
+   ],
+   "answers": {
+    "1": "years",
+    "2": "axe",
+    "3": "stoppers",
+    "4": "caps",
+    "5": "summer",
+    "6": "insulation",
+    "7": [
+     "eagles",
+     "rare eagles"
+    ]
+   },
+   "snippets": [
+    "First harvest",
+    "competition from screw",
+    "bark cut off with a curved",
+    "In which season is the bark removed?",
+    "What are the unused granules made into, apart from tiles?",
+    "Which birds might lose their shelter?"
+   ],
+   "passageSnippets": [
+    "the outer bark of an oak that",
+    "have reduced demand for stoppers. Conservationists fear"
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. years - see paragraph B",
+    "2. axe - see paragraph C",
+    "3. stoppers - see paragraph D",
+    "4. caps - see paragraph E",
+    "5. summer - see paragraph C",
+    "6. insulation - see paragraph D",
+    "7. (rare) eagles - see paragraph E"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d05-people-and-choose-two.docx",
+   "modality": "reading",
+   "groups": [
+    {
+     "start": 1,
+     "end": 3,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    },
+    {
+     "start": 4,
+     "end": 5,
+     "taskType": "multiple_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ]
+    }
+   ],
+   "answers": {
+    "1": "A",
+    "2": "B",
+    "3": "C",
+    "4&5": [
+     "A",
+     "C"
+    ]
+   },
+   "snippets": [
+    "Reunion",
+    "factories",
+    "the original home of the plant",
+    "where hand pollination was worked out",
+    "the source of most flavouring today",
+    "check the vines every day in the season",
+    "dry the pods over a long period"
+   ],
+   "passageSnippets": [
+    "the seed pod of a climbing orchid",
+    "flavouring sold today is made in factories."
+   ],
+   "forbidden": [],
+   "keyLines": [
+    "1. A",
+    "2. B",
+    "3. C",
+    "4 and 5. A, C (either order)"
+   ],
+   "splitPassages": false
+  },
+  {
+   "file": "d06-listening-part3.docx",
+   "modality": "listening",
+   "groups": [
+    {
+     "start": 21,
+     "end": 25,
+     "taskType": "matching_features",
+     "optionLabels": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G"
+     ]
+    },
+    {
+     "start": 26,
+     "end": 28,
+     "taskType": "single_choice",
+     "optionLabels": [
+      "A",
+      "B",
+      "C"
+     ]
+    }
+   ],
+   "answers": {
+    "21": "B",
+    "22": "F",
+    "23": "A",
+    "24": "E",
+    "25": "G",
+    "26": "B",
+    "27": "A",
+    "28": "C"
+   },
+   "snippets": [
+    "good for children",
+    "recently extended",
+    "Transport Museum",
+    "City Gallery",
+    "Science Hall",
+    "Folk House",
+    "Print Works",
+    "The students will visit on",
+    "Thursday.",
+    "Their tutor advised them to",
+    "record interviews.",
+    "The final piece of work will be",
+    "a poster."
+   ],
+   "passageSnippets": [],
+   "forbidden": [],
+   "keyLines": [
+    "21 B     22 F     23 A     24 E",
+    "25 G     26 B     27 A     28 C"
+   ],
+   "splitPassages": false
+  }
+ ]
+}
