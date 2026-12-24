@@ -96,7 +96,7 @@ fn strip_part_label(lower: &str) -> Option<&str> {
 /// longer word such as `Questionnaire`.
 pub(crate) fn starts_with_question_heading(text: &str) -> bool {
     let lower = normalize_question_text(text).to_ascii_lowercase();
-    if is_labelled_range_in_brackets(&lower) {
+    if is_labelled_range_in_brackets(&lower) || is_chinese_label_before_range(&lower) {
         return true;
     }
     let mut lower = lower.trim_start_matches(HEADING_WRAPPERS);
@@ -137,6 +137,28 @@ fn is_labelled_range_in_brackets(lower: &str) -> bool {
         && label.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
         && !label.contains(['。', '?'])
         && line[open..].chars().any(|ch| ch.is_ascii_digit())
+}
+
+/// `三、句子填空 Questions 10-13`: a short Chinese task label, then nothing but
+/// the question range.
+fn is_chinese_label_before_range(lower: &str) -> bool {
+    let line = lower.trim_end();
+    let Some(position) = line.rfind("question") else {
+        return false;
+    };
+    let label = &line[..position];
+    let tail = line[position + "question".len()..]
+        .trim_start_matches('s')
+        .trim();
+    label.chars().count() <= 20
+        && !label.contains(['。', '?'])
+        && ["题", "填空", "匹配", "配对", "判断", "选择"]
+            .iter()
+            .any(|word| label.contains(word))
+        && tail.starts_with(|ch: char| ch.is_ascii_digit())
+        && tail
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, ' ' | '-' | ',' | '&' | '.'))
 }
 
 /// The question numbers of the first `Questions ...` expression anywhere in the
@@ -688,5 +710,15 @@ mod tests {
         assert!(!starts_with_question_heading("请阅读后回答问题。(Questions 9-13)"));
         assert!(!starts_with_question_heading("see the notes (Questions 9-13)"));
     }
-}
 
+    #[test]
+    fn chinese_label_before_an_unbracketed_range_is_a_heading() {
+        for text in ["三、句子填空 Questions 10-13", "第二组：人物配对 Questions 10-13"] {
+            assert!(starts_with_question_heading(text), "{text}");
+            assert_eq!(leading_question_range(text), Some((10, 13)), "{text}");
+        }
+        for text in ["请在答题卡上作答 questions 1-5 的答案。", "本文较长 Questions 1-5"] {
+            assert!(!starts_with_question_heading(text), "{text}");
+        }
+    }
+}
