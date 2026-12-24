@@ -242,7 +242,7 @@ pub(crate) fn build_authoring_v2_shadow_for_modality(
             .and_then(Value::as_str)
             .map(ToString::to_string)
             .unwrap_or_else(|| format!("task-{}", index + 1));
-        let group_lines = group_lines(
+        let mut group_lines = group_lines(
             candidate,
             &v1_lines,
             &fallback_lines,
@@ -250,6 +250,7 @@ pub(crate) fn build_authoring_v2_shadow_for_modality(
             job,
             source,
         );
+        option_run::restore_option_grid_rows(&mut group_lines);
         let heading = candidate
             .get("heading")
             .and_then(Value::as_str)
@@ -1324,6 +1325,7 @@ fn build_responses_and_slots(
             next_anchor,
             lines,
             Some(anchor.clone()),
+            !option_values.is_empty(),
         );
         let completion_fallback = if prompt_result.text.is_empty() && is_completion_task(task_type)
         {
