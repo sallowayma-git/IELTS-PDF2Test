@@ -4435,16 +4435,9 @@ pub(crate) fn make_dynamic_split_candidates(
         .cloned()
         .collect::<Vec<_>>();
 
-    // Keep line breaks (`dynamic_block_text` collapses them) and read the whole
+    // Keep line breaks and table rows, and read the whole
     // key at once, so rows split across blocks stay with their numbers.
-    let answer_text = answer_blocks
-        .iter()
-        .map(|block| match block.get("text").and_then(Value::as_str) {
-            Some(text) if !text.trim().is_empty() => text.to_string(),
-            _ => dynamic_block_text(block),
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let answer_text = crate::ielts_grammar::answer_key::answer_text_from_blocks(&answer_blocks);
     let parsed_answers = crate::ielts_grammar::answer_key::parse_answer_key_text(&answer_text);
     let answer_map = dynamic_answer_map(&parsed_answers);
     let mut answer_numbers = answer_map

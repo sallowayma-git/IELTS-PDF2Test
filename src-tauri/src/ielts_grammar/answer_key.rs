@@ -196,12 +196,13 @@ fn expand_text_alternatives(text: &str) -> Vec<String> {
         let spaced = text.contains(" /") || text.contains("/ ");
         let clear = parts.iter().all(|part| {
             if spaced {
-                !part.is_empty() && part.chars().any(char::is_alphabetic)
+                !part.is_empty()
             } else {
                 is_word(part) && !part.contains(' ')
             }
         });
-        if parts.len() > 1 && clear && lower != "and/or" {
+        let worded = text.chars().any(char::is_alphabetic);
+        if parts.len() > 1 && clear && worded && lower != "and/or" {
             return parts.into_iter().flat_map(expand_text_alternatives).collect();
         }
         return vec![text.to_string()];
@@ -222,8 +223,7 @@ fn expand_text_alternatives(text: &str) -> Vec<String> {
         }
     }
     if let (Some(open), Some(close)) = (text.find('('), text.find(')')) {
-        let single = text.matches('(').count() == 1 && text.matches(')').count() == 1;
-        if single && open < close {
+        if open < close && text.matches('(').count() <= 3 {
             let inner = &text[open + 1..close];
             let (before, after) = (&text[..open], &text[close + 1..]);
             let has_rest = before
@@ -234,7 +234,11 @@ fn expand_text_alternatives(text: &str) -> Vec<String> {
             {
                 let with = collapse(&format!("{before}{inner}{after}"));
                 let without = collapse(&format!("{before}{after}"));
-                return vec![with, without];
+                // Each further optional group multiplies the accepted forms.
+                return [with, without]
+                    .iter()
+                    .flat_map(|form| expand_text_alternatives(form))
+                    .collect();
             }
         }
     }
@@ -320,9 +324,16 @@ fn after_answer_heading(line: &str) -> Option<&str> {
     None
 }
 
-fn is_answer_heading_line(line: &str) -> bool {
+pub(crate) fn is_answer_heading_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
-    after_answer_heading(line).is_some()
+    // `参考答案与解析` is a heading; `选出最佳答案。` is an instruction.
+    let trimmed = line.trim_start_matches(['#', '【', ' ']);
+    let chinese = ["参考答案", "答案", "听力答案", "阅读答案"]
+        .iter()
+        .any(|head| trimmed.starts_with(head))
+        && trimmed.chars().count() <= 12;
+    chinese
+        || after_answer_heading(line).is_some()
         || (lower.contains("answer key") && line.split_whitespace().count() <= 8)
 }
 
@@ -368,7 +379,11 @@ fn strip_line_noise(line: &str) -> &str {
 }
 
 fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
-    let mut cleaned = line.to_string();
+    let mut cleaned = line
+        .chars()
+        .map(crate::ielts_grammar::question_number::fold_width)
+        .collect::<String>();
+    cleaned = strip_question_prefix(&cleaned).to_string();
     for phrase in ["(in either order)", "(either order)", "(in any order)", "in either order", "in any order"] {
         while let Some(start) = cleaned.to_ascii_lowercase().find(phrase) {
             cleaned.replace_range(start..start + phrase.len(), " ");
@@ -397,19 +412,7 @@ fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
     let mut line_start = true;
     for word in spaced.split_whitespace() {
         // `1.B`, `1、B`, `1)TRUE` are a number and an answer.
-        let digits = word.chars().take_while(char::is_ascii_digit).count();
-        let mut parts = vec![word];
-        if (1..=3).contains(&digits) {
-            if let Some(delimiter) = word[digits..].chars().next() {
-                let after = digits + delimiter.len_utf8();
-                if matches!(delimiter, '.' | ')' | '、' | ':' | '：' | '．')
-                    && word[after..].starts_with(|ch: char| !ch.is_ascii_digit())
-                {
-                    parts = vec![&word[..after], &word[after..]];
-                }
-            }
-        }
-        for part in parts {
+        for part in split_number_and_answer(word) {
             tokens.push(Token {
                 text: part.to_string(),
                 line: line_index,
@@ -417,6 +420,62 @@ fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
             });
             line_start = false;
         }
+    }
+}
+
+/// `Question 27: B`, `Q27 B`, `第27题 B` all start with the question number.
+fn strip_question_prefix(line: &str) -> &str {
+    let line = line.trim_start();
+    for prefix in ["questions", "question", "q", "第"] {
+        let Some(head) = line.get(..prefix.len()) else {
+            continue;
+        };
+        if head.eq_ignore_ascii_case(prefix) {
+            let rest = line[prefix.len()..].trim_start_matches(['.', ' ']);
+            if rest.starts_with(|ch: char| ch.is_ascii_digit()) {
+                return rest;
+            }
+        }
+    }
+    line
+}
+
+/// `1.B`, `1、TRUE`, `1-D`, `1—4:ABCD` are a number (or range) and an answer.
+fn split_number_and_answer(word: &str) -> Vec<&str> {
+    let digits = |from: usize| {
+        word[from..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .count()
+    };
+    let first = digits(0);
+    if !(1..=3).contains(&first) {
+        return vec![word];
+    }
+    let mut end = first;
+    let dash = |ch: char| matches!(ch, '-' | '–' | '—' | '~');
+    if let Some(joiner) = word[end..].chars().next().filter(|ch| dash(*ch)) {
+        let after = end + joiner.len_utf8();
+        let second = digits(after);
+        if second > 0 {
+            end = after + second;
+        }
+    }
+    let Some(delimiter) = word[end..].chars().next() else {
+        return vec![word];
+    };
+    let after = end + delimiter.len_utf8();
+    let rest = &word[after..];
+    if rest.is_empty() || rest.starts_with(|ch: char| ch.is_ascii_digit()) {
+        return vec![word];
+    }
+    if matches!(delimiter, '.' | ')' | '、' | ':' | '=') {
+        vec![&word[..after], rest]
+    } else if dash(delimiter) && is_closed_answer(rest) {
+        // `1-D`, but not `4-wheel`.
+        vec![&word[..end], rest]
+    } else {
+        vec![word]
     }
 }
 
@@ -454,6 +513,32 @@ fn marker_at(tokens: &[Token], index: usize) -> Option<Marker> {
         }
     }
     let first = question_number_of(core)?;
+    // `8, 9, 10 A C E`: consecutive numbers listed before their answers.
+    let mut listed = vec![first];
+    let mut width = 1;
+    while let Some(token) = tokens.get(index + width - 1) {
+        let mut next = index + width;
+        let joined_by_word = tokens
+            .get(next)
+            .is_some_and(|word| word.text == "&" || word.text.eq_ignore_ascii_case("and"));
+        if joined_by_word {
+            next += 1;
+        } else if !token.text.ends_with(',') {
+            break;
+        }
+        let follows = tokens.get(next).and_then(|token| {
+            question_number_of(marker_core(&token.text).0)
+                .filter(|number| Some(*number) == listed.last().map(|last| last + 1))
+        });
+        let Some(number) = follows else {
+            break;
+        };
+        listed.push(number);
+        width = next - index + 1;
+    }
+    if listed.len() > 1 && tokens.get(index + width).is_some() {
+        return Some(Marker { numbers: listed, width, delimited });
+    }
     if let (Some(joiner), Some(last)) = (tokens.get(index + 1), tokens.get(index + 2)) {
         let pair = matches!(joiner.text.to_ascii_lowercase().as_str(), "&" | "and" | "/");
         let range = matches!(joiner.text.to_ascii_lowercase().as_str(), "-" | "–" | "—" | "to" | "~");
@@ -657,21 +742,100 @@ fn parse_segment(tokens: &[Token], result: &mut ParsedAnswerKey) {
     flush(&numbers, &value, result);
 }
 
+/// A table cell can wrap `27 & 28 A, C` into `27 & A, C` and a lone `28`.
+fn join_wrapped_pairs(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if let Some(number) = question_number_of(line.trim()).filter(|number| *number > 1) {
+            let open = format!("{} &", number - 1);
+            let target = lines.iter_mut().rev().take(2).find(|earlier| {
+                earlier.find(&open).is_some_and(|at| {
+                    !earlier[at + open.len()..]
+                        .trim_start()
+                        .starts_with(|ch: char| ch.is_ascii_digit())
+                })
+            });
+            if let Some(earlier) = target {
+                *earlier = earlier.replacen(&open, &format!("{open} {number}"), 1);
+                continue;
+            }
+        }
+        lines.push(line.to_string());
+    }
+    lines
+}
+
+type BlockBox = ([f64; 4], Option<u64>);
+
+fn block_box(block: &Value) -> Option<BlockBox> {
+    let values = block.get("bbox")?.as_array()?;
+    let mut out = [0.0; 4];
+    for (slot, value) in out.iter_mut().zip(values) {
+        *slot = value.as_f64()?;
+    }
+    (!raw_block_text(block).contains('\n'))
+        .then(|| (out, block.get("pageIndex").and_then(Value::as_u64)))
+}
+
+/// Two single-line blocks side by side on one baseline of one page.
+fn beside_on_row((a, a_page): BlockBox, (b, b_page): BlockBox) -> bool {
+    let overlap = a[3].max(a[1]).min(b[3].max(b[1])) - a[1].min(a[3]).max(b[1].min(b[3]));
+    a_page == b_page
+        && (a[0] >= b[2] || a[2] <= b[0])
+        && overlap > (a[3] - a[1]).abs().min((b[3] - b[1]).abs()) * 0.5
+}
+
+/// Key text with the visual rows of a table rebuilt: blocks that sit side by
+/// side on one baseline (cells split by a column gap) become one line.
+pub(crate) fn answer_text_from_blocks(blocks: &[Value]) -> String {
+    let mut rows: Vec<Vec<(Option<BlockBox>, String)>> = Vec::new();
+    for block in blocks {
+        let own = block_box(block);
+        let row = own.and_then(|own| {
+            rows.iter().position(|row| {
+                row.iter()
+                    .all(|(other, _)| other.is_some_and(|other| beside_on_row(own, other)))
+            })
+        });
+        let cell = (own, raw_block_text(block));
+        match row {
+            Some(row) => rows[row].push(cell),
+            None => rows.push(vec![cell]),
+        }
+    }
+    rows.into_iter()
+        .map(|mut row| {
+            row.sort_by(|a, b| {
+                let x = |cell: &(Option<BlockBox>, String)| cell.0.map(|(bbox, _)| bbox[0]);
+                x(a).partial_cmp(&x(b)).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            row.into_iter()
+                .map(|(_, text)| text)
+                .collect::<Vec<_>>()
+                .join("  ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Reads answer-key text laid out as lines, columns, row-major tables, ranges
 /// (`1-5 ABCDE`) or pairs (`23&24 B D`). Question numbers and their ordering
 /// decide where one answer ends, so `20 miles` or `Room 12` stay whole.
 pub(crate) fn parse_answer_key_text(text: &str) -> ParsedAnswerKey {
     let mut result = ParsedAnswerKey::default();
     let mut tokens = Vec::new();
-    for (line_index, raw) in text.lines().enumerate() {
+    for (line_index, raw) in join_wrapped_pairs(text).iter().enumerate() {
         let mut line = strip_line_noise(raw);
         if line.is_empty() {
             continue;
         }
         if is_subheading_line(line) {
-            // A new test or passage restarts the numbering evidence.
-            parse_segment(&tokens, &mut result);
-            tokens.clear();
+            // Numbering restarts per test; passages and sections carry on (and a
+            // column layout prints their headings away from their rows).
+            if line.to_ascii_lowercase().contains("test") {
+                parse_segment(&tokens, &mut result);
+                tokens.clear();
+            }
             continue;
         }
         if let Some(rest) = after_answer_heading(line) {
@@ -735,21 +899,38 @@ pub(crate) fn mark_answer_section(blocks: &mut [Value]) {
                 && text
                     .trim_start_matches(['(', 'Q', 'q'])
                     .starts_with(|ch: char| ch.is_ascii_digit());
-            if numbered || awaiting_value || is_closed_answer(&text) {
+            if numbered
+                || awaiting_value
+                || is_closed_answer(&text)
+                || !parse_answer_key_text(&text).entries.is_empty()
+            {
                 last_strong = end;
             }
             awaiting_value = numbered && text.chars().all(|ch| !ch.is_alphabetic());
             end += 1;
         }
-        let section = blocks[start..=last_strong]
-            .iter()
-            .map(raw_block_text)
-            .collect::<Vec<_>>()
-            .join("\n");
+        // Cells of a key table can follow in column order with no number of
+        // their own (`power` beside `33 coal 37`).
+        let trailing = (last_strong + 1..end)
+            .filter(|index| {
+                block_box(&blocks[*index]).is_some_and(|own| {
+                    blocks[start..=last_strong]
+                        .iter()
+                        .filter_map(block_box)
+                        .any(|other| beside_on_row(own, other))
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut section_blocks = blocks[start..=last_strong].to_vec();
+        section_blocks.extend(trailing.iter().map(|index| blocks[*index].clone()));
+        let section = answer_text_from_blocks(&section_blocks);
         let explicit = heading.to_ascii_lowercase().contains("answer key") || heading.contains("参考答案");
         if explicit || parse_answer_key_text(&section).entries.len() >= 2 {
             for block in &mut blocks[start..=last_strong] {
                 block["roleHint"] = json!("answer");
+            }
+            for index in trailing {
+                blocks[index]["roleHint"] = json!("answer");
             }
             start = last_strong;
         }
@@ -938,6 +1119,49 @@ mod tests {
             .to_vec();
         mark_answer_section(&mut blocks);
         assert!(blocks[1]["roleHint"] != "answer");
+    }
+
+    #[test]
+    fn table_and_column_key_layouts_are_read_by_row() {
+        let cell = |text: &str, x: f64, y: f64| {
+            json!({"text": text, "pageIndex": 4, "bbox": [x, y, x + 60.0, y + 10.0]})
+        };
+        let blocks = [
+            cell("Answer Key", 40.0, 700.0),
+            cell("1 glacier", 40.0, 680.0),
+            cell("2 basalt", 40.0, 660.0),
+            cell("3 delta", 40.0, 640.0),
+            cell("4 ochre", 180.0, 680.0),
+            cell("5 flint", 180.0, 660.0),
+            cell("6 amber", 180.0, 640.0),
+            cell("7 quartz", 320.0, 680.0),
+            cell("8 & C, E", 320.0, 660.0),
+            cell("9", 320.0, 646.0),
+        ];
+        let key = parse_answer_key_text(&answer_text_from_blocks(&blocks));
+        let got = key.entries.values().map(String::as_str).collect::<Vec<_>>();
+        assert_eq!(
+            got,
+            ["glacier", "basalt", "delta", "ochre", "flint", "amber", "quartz", "C", "E"]
+        );
+        expect("21 x\n22 & B, D\n23", &[(21, "x"), (22, "B"), (23, "D")]);
+    }
+
+    #[test]
+    fn listed_hyphenated_prefixed_and_full_width_keys() {
+        let all: &[(u32, &str)] = &[(14, "B"), (15, "D"), (16, "F")];
+        expect("14, 15, 16 B D F (in any order)", all);
+        expect("14, 15 and 16: B, D, F", all);
+        expect("Question 14: B\nQuestion 15: D\nQ16 F", all);
+        expect("14-B 15-D\n16-F", all);
+        expect("14\u{2014}16\u{ff1a}BDF", all);
+        expect("\u{ff11}\u{ff14}\u{ff0e} B\u{3000}\u{3000}15. D 16. F", all);
+        expect("7 4-wheel drive 8 12 / twelve", &[(7, "4-wheel drive"), (8, "12 / twelve")]);
+        assert_eq!(expand_text_alternatives("12 / twelve"), ["12", "twelve"]);
+        assert_eq!(
+            expand_text_alternatives("(the) harbour (wall)"),
+            ["the harbour wall", "the harbour", "harbour wall", "harbour"]
+        );
     }
 
     #[test]
