@@ -70,11 +70,22 @@ fn role_hint_for_text(text: &str) -> Option<&'static str> {
         || has_dynamic_ielts_question_instruction_evidence(text)
     {
         Some("question")
-    } else if lower.contains("reading passage") || lower.starts_with("passage ") {
+    } else if is_passage_marker_line(&lower) {
         Some("passage")
     } else {
         None
     }
+}
+
+/// A passage heading or the `You should spend ... Reading Passage N` preamble.
+/// A wrapped instruction line that merely mentions the passage
+/// (`information given in Reading Passage 1? In`) is not one.
+fn is_passage_marker_line(lower: &str) -> bool {
+    let line = lower.trim_start_matches(['#', ' ']);
+    line.starts_with("reading passage")
+        || line.starts_with("passage ")
+        || (line.contains("reading passage")
+            && (line.contains("you should spend") || line.contains("based on")))
 }
 
 fn looks_like_answer_key_block(text: &str) -> bool {
@@ -2902,6 +2913,18 @@ mod tests {
             role_hint_for_text("Complete the notes below."),
             Some("question")
         );
+    }
+
+    #[test]
+    fn wrapped_instruction_mentioning_the_passage_is_not_passage_text() {
+        assert_eq!(role_hint_for_text("information given in Reading Passage 1? In"), None);
+        for text in [
+            "READING PASSAGE 1",
+            "You should spend about 20 minutes on Questions 1-13 which are based on Reading Passage 1 below.",
+            "Questions based on Reading Passage 1 below.",
+        ] {
+            assert_eq!(role_hint_for_text(text), Some("passage"), "{text}");
+        }
     }
 }
 
