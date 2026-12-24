@@ -1,7 +1,9 @@
 use serde_json::Value;
 
 use super::instruction_zone::{normalize_instruction_text, SemanticLine};
-use super::option_run::{detect_option_runs, option_run_value, OptionItemCandidate, OptionRun};
+use super::option_run::{
+    detect_option_runs, option_run_value, run_matches_alphabet, OptionItemCandidate, OptionRun,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OptionBankCandidate {
@@ -16,6 +18,7 @@ pub(crate) fn detect_option_bank(
     instruction_text: &str,
     allow_reuse: Option<bool>,
     matching_semantics: bool,
+    option_alphabet: Option<&str>,
 ) -> Option<OptionBankCandidate> {
     let lower = normalize_instruction_text(instruction_text).to_ascii_lowercase();
     let explicit_title = [
@@ -36,7 +39,8 @@ pub(crate) fn detect_option_bank(
     let run = runs
         .into_iter()
         .filter(|run| run.options.len() >= 2)
-        .find(|run| !run.incomplete);
+        // A truncated list ([A, B] of a declared A-D) is not a complete bank.
+        .find(|run| run_matches_alphabet(run, option_alphabet));
     run.map(|run| OptionBankCandidate {
         title: explicit_title,
         run,
@@ -311,9 +315,9 @@ mod tests {
             line("d", "D Fourth answer"),
         ];
         assert!(
-            detect_option_bank(&lines, "Choose the correct letter, A-D.", None, false).is_none()
+            detect_option_bank(&lines, "Choose the correct letter, A-D.", None, false, None).is_none()
         );
-        assert!(detect_option_bank(&lines, "List of People", Some(true), true).is_some());
+        assert!(detect_option_bank(&lines, "List of People", Some(true), true, None).is_some());
     }
 
     #[test]
@@ -327,8 +331,7 @@ mod tests {
             &lines,
             "Match each statement with the correct option.",
             Some(false),
-            true,
-        )
+            true, None)
         .expect("matching bank without a title");
         assert!(candidate.title.is_none());
 
@@ -346,7 +349,7 @@ mod tests {
             line("iii", "iii Third heading"),
             line("iv", "iv Fourth heading"),
         ];
-        let bank = detect_option_bank(&lines, "List of Headings", Some(false), true)
+        let bank = detect_option_bank(&lines, "List of Headings", Some(false), true, None)
             .expect("roman heading bank");
         assert_eq!(
             bank.run

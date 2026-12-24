@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::anchors::QuestionAnchor;
 use super::instruction_zone::{normalize_instruction_text, SemanticLine};
-use super::option_run::detect_option_runs;
+use super::option_run::first_option_block_line_id;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PromptResult {
@@ -23,7 +23,16 @@ pub(crate) fn assemble_prompt(
 ) -> PromptResult {
     let candidate = candidate_prompt
         .map(normalize_instruction_text)
-        .filter(|text| !text.is_empty() && !looks_like_placeholder(text));
+        .filter(|text| !text.is_empty() && !looks_like_placeholder(text))
+        // A V1 prompt that swallowed the next question's row ran past its
+        // boundary; rebuild it from the source lines instead.
+        .filter(|text| {
+            question_anchor.is_none()
+                || !next_question_anchor
+                    .and_then(|next| lines.get(next.line_index))
+                    .map(|line| normalize_instruction_text(&line.text))
+                    .is_some_and(|row| row.contains(' ') && text.contains(&row))
+        });
     if let Some(text) = candidate {
         return PromptResult {
             text,
@@ -52,14 +61,8 @@ pub(crate) fn assemble_prompt(
     let end = next_question_anchor
         .map(|next| next.line_index)
         .unwrap_or(lines.len());
-    let option_start = detect_option_runs(&lines[start..end])
-        .first()
-        .and_then(|run| run.options.first())
-        .and_then(|option| {
-            lines[start..end]
-                .iter()
-                .position(|line| line.id == option.line_id)
-        })
+    let option_start = first_option_block_line_id(&lines[start..end])
+        .and_then(|line_id| lines[start..end].iter().position(|line| line.id == line_id))
         .map(|offset| start + offset)
         .unwrap_or(end);
     let mut parts = Vec::new();
@@ -171,6 +174,34 @@ mod tests {
         );
         assert_eq!(result.text, "First statement");
         assert_eq!(result.source_line_ids, vec!["q1"]);
+    }
+
+    #[test]
+    fn a_wrapped_stem_line_starting_with_a_or_i_is_not_an_option() {
+        for wrapped in ["A farmer would use today?", "I described earlier?"] {
+            let lines = vec![
+                line("q1", "1 Which method does"),
+                line("wrap", wrapped),
+                line("a", "A ploughing"),
+                line("b", "B sowing"),
+            ];
+            let result = assemble_prompt(None, 1, Some(&anchor("q1", 0, 1)), None, &lines, None);
+            assert_eq!(result.text, format!("Which method does {wrapped}"));
+        }
+    }
+
+    #[test]
+    fn a_v1_prompt_that_swallowed_the_next_row_is_rebuilt_from_the_lines() {
+        let lines = vec![line("q11", "11 café"), line("q12", "12 first aid post")];
+        let result = assemble_prompt(
+            Some("café 12 first aid post"),
+            11,
+            Some(&anchor("q11", 0, 11)),
+            Some(&anchor("q12", 1, 12)),
+            &lines,
+            None,
+        );
+        assert_eq!(result.text, "café");
     }
 
     /// A table row prints its number after the item name, so the row's prompt is
