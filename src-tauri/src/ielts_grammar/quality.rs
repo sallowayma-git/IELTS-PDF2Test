@@ -764,10 +764,20 @@ fn append_cloud_direct_compile_hints(authoring: &Value, probes: &Value, issues: 
         .into_iter()
         .flatten()
         .filter_map(Value::as_str);
+    // A draft that fails typed parsing reports the raw error, not `code:target:message`.
+    let untyped = probes.pointer("/v2Runtime/schemaVersion") == Some(&json!("IeltsAuthoringIRV2"));
     for detail in details {
         let mut parts = detail.splitn(3, ':');
-        let (Some(code), Some(target), Some(message)) = (parts.next(), parts.next(), parts.next())
-        else {
+        let parsed = if untyped {
+            Some((AUTHORING_SCHEMA_INVALID, "document", detail))
+        } else {
+            parts
+                .next()
+                .zip(parts.next())
+                .zip(parts.next())
+                .map(|((code, target), message)| (code, target, message))
+        };
+        let Some((code, target, message)) = parsed else {
             continue;
         };
         if listening && code == "LISTENING_MEDIA_MISSING" {

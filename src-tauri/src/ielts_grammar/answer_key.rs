@@ -701,7 +701,9 @@ fn is_answer_like_block(text: &str) -> bool {
     ]
     .iter()
     .any(|cue| lower.contains(cue));
-    if instruction {
+    // A block with answer blanks is a question, never a key row.
+    let blanks = text.contains("__") || text.contains("......") || text.contains("……");
+    if instruction || blanks {
         return false;
     }
     let words = text.split_whitespace().count();
@@ -927,6 +929,15 @@ mod tests {
             .to_vec();
         mark_answer_section(&mut blocks);
         assert!(blocks.iter().all(|block| block["roleHint"] == "answer"));
+    }
+
+    #[test]
+    fn blank_rows_after_a_key_are_not_answers() {
+        let mut blocks = ["Answers 1 A 2 C", "6 ___ 7 ___ 8 ___"]
+            .map(|text| json!({"text": text}))
+            .to_vec();
+        mark_answer_section(&mut blocks);
+        assert!(blocks[1]["roleHint"] != "answer");
     }
 
     #[test]
