@@ -366,16 +366,21 @@ pub(crate) fn has_source_paragraph_markers(lines: &[SemanticLine]) -> bool {
 
 fn paragraph_prefix(text: &str) -> Option<(String, String)> {
     let trimmed = text.trim();
-    let mut chars = trimmed.chars();
-    let label = chars.next()?;
-    if !matches!(label, 'A'..='Z') {
-        return None;
-    }
-    let separator = chars.next()?;
-    if !separator.is_ascii_whitespace() && !matches!(separator, '.' | ')' | ':') {
-        return None;
-    }
-    let remainder = chars.as_str().trim_start().to_string();
+    let (label, remainder) = match bracketed_label(trimmed) {
+        Some((label, remainder)) => (label, remainder.to_string()),
+        None => {
+            let mut chars = trimmed.chars();
+            let label = chars.next()?;
+            if !matches!(label, 'A'..='Z') {
+                return None;
+            }
+            let separator = chars.next()?;
+            if !separator.is_ascii_whitespace() && !matches!(separator, '.' | ')' | ':') {
+                return None;
+            }
+            (label, chars.as_str().trim_start().to_string())
+        }
+    };
     let first_word = remainder
         .trim_start_matches(['‘', '’', '“', '”', '\"', '\''])
         .split_whitespace()
@@ -388,6 +393,20 @@ fn paragraph_prefix(text: &str) -> Option<(String, String)> {
         return None;
     }
     Some((label.to_string(), remainder))
+}
+
+/// `[A] text`, `(A) text` and the full-width forms.
+fn bracketed_label(text: &str) -> Option<(char, &str)> {
+    let mut chars = text.chars();
+    let close = match chars.next()? {
+        '[' => ']',
+        '(' => ')',
+        '（' => '）',
+        '【' => '】',
+        _ => return None,
+    };
+    let label = chars.next().filter(char::is_ascii_uppercase)?;
+    (chars.next()? == close).then(|| (label, chars.as_str().trim_start()))
 }
 
 /// Recognize only explicit standalone labels or the printed `Paragraph A`
@@ -416,6 +435,9 @@ fn paragraph_marker(text: &str) -> Option<(String, String)> {
             return Some((label.to_string(), String::new()));
         }
         return Some((label.to_string(), remainder.to_string()));
+    }
+    if let Some((label, "")) = bracketed_label(trimmed) {
+        return Some((label.to_string(), String::new()));
     }
     let stripped = trimmed.trim_end_matches(['.', ')', ':']).trim();
     let mut chars = stripped.chars();
@@ -814,5 +836,22 @@ mod tests {
         let nodes = passage_nodes_with_layout("", &lines, vec![], true);
         assert_eq!(nodes.len(), 2);
         assert_eq!(nodes[0]["children"][0]["text"], "This wraps around an image and continues across the full page and continues on the next page.");
+    }
+
+    #[test]
+    fn bracketed_paragraph_letters_bind_to_their_paragraphs() {
+        for (first, second) in [("[A] Glass is old.", "[B] Kilns came later."),
+                                ("(A) Glass is old.", "(B) Kilns came later.")] {
+            let nodes = passage_nodes("Passage", &[line("a", first), line("b", second)], vec![]);
+            let map = paragraph_map_from_nodes(&nodes);
+            assert_eq!(map["A"], "passage-paragraph-A", "{first}");
+            assert_eq!(map["B"], "passage-paragraph-B", "{second}");
+        }
+        let lines = [line("a", "[A]"), line("t", "Glass is old.")];
+        let nodes = passage_nodes("Passage", &lines, vec![]);
+        assert_eq!(paragraph_map_from_nodes(&nodes)["A"], "passage-paragraph-A");
+        // A bracketed letter with no paragraph behind it binds nothing.
+        let nodes = passage_nodes("Passage", &[line("a", "(A)")], vec![]);
+        assert_eq!(paragraph_map_from_nodes(&nodes), json!({}));
     }
 }

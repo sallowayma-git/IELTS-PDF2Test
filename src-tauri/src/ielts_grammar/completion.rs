@@ -2000,7 +2000,27 @@ pub(crate) fn completion_flowchart_node(
     }
     let mut slot_lines = structure.slot_lines.iter().collect::<Vec<_>>();
     slot_lines.sort_by_key(|line| (line.page_index, line.order));
-    let mut steps = Vec::new();
+    // Source text between two blanks belongs to the chart: it introduces the
+    // step that follows it, and anything after the last blank closes that step.
+    let position = |line: &SemanticLine| (line.page_index, line.order);
+    let mut context = structure.context_lines.iter().collect::<Vec<_>>();
+    context.sort_by_key(|line| position(line));
+    let mut context = context.into_iter().peekable();
+    let text_paragraph = |line: &SemanticLine| {
+        let id = format!("{task_id}-flow-text-{}", line.id);
+        json!({
+            "type": "paragraph",
+            "id": id,
+            "sourceAnchors": [line.source_anchor.clone()],
+            "provenanceStatus": "source",
+            "children": [completion_text_node(
+                &format!("{id}-text"),
+                &normalize_instruction_text(&line.text),
+                &line.source_anchor,
+            )]
+        })
+    };
+    let mut steps: Vec<Value> = Vec::new();
     for (index, line) in slot_lines.into_iter().enumerate() {
         let text = normalize_instruction_text(&line.text);
         let numbers = completion_slot_numbers(&text, expected_numbers);
@@ -2029,6 +2049,12 @@ pub(crate) fn completion_flowchart_node(
         } else {
             format!("{task_id}-flow-step-{index}")
         };
+        let mut lead = Vec::new();
+        while let Some(before) = context.next_if(|other| position(other) < position(line)) {
+            lead.push(text_paragraph(before));
+        }
+        lead.extend(children);
+        let children = lead;
         steps.push(json!({
             "type": "flow_step",
             "id": step_id,
@@ -2038,6 +2064,12 @@ pub(crate) fn completion_flowchart_node(
             "children": children,
             "slotIds": numbers.iter().map(|number| format!("q{number}")).collect::<Vec<_>>()
         }));
+    }
+    if let Some(children) = steps
+        .last_mut()
+        .and_then(|step| step["children"].as_array_mut())
+    {
+        children.extend(context.map(text_paragraph));
     }
     (!steps.is_empty()).then(|| {
         json!({
@@ -3754,5 +3786,31 @@ mod tests {
             .map(|line| line.id.as_str())
             .collect::<Vec<_>>();
         assert_eq!(context, vec!["l0"]);
+    }
+
+    #[test]
+    fn flow_chart_text_between_blanks_stays_in_the_chart() {
+        let lines = ["Clay is dug from the", "1 ______", "It is then left beside a",
+                     "2 ______", "until spring"]
+            .iter()
+            .enumerate()
+            .map(|(order, text)| SemanticLine {
+                id: format!("l{order}"),
+                text: text.to_string(),
+                source_anchor: json!({}),
+                page_index: 0,
+                order,
+                role: String::new(),
+                bbox: None,
+            })
+            .collect::<Vec<_>>();
+        let structure =
+            recover_completion_structure(&TaskTypeV2::FlowchartCompletion, &lines, &[], &[1, 2]);
+        let chart = completion_flowchart_node("t", &structure, &[1, 2], "answer").unwrap();
+        let rendered = chart.to_string();
+        let at = |needle: &str| rendered.find(needle).unwrap();
+        assert!(at("Clay is dug from the") < at("slot-node-q1"));
+        assert!(at("slot-node-q1") < at("It is then left beside a"));
+        assert!(at("slot-node-q2") < at("until spring"));
     }
 }

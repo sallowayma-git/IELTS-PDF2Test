@@ -20,7 +20,23 @@ pub(crate) fn assemble_prompt(
     next_question_anchor: Option<&QuestionAnchor>,
     lines: &[SemanticLine],
     fallback_anchor: Option<Value>,
+    options_rendered: bool,
 ) -> PromptResult {
+    // The options that follow this question, when the source shows a list.
+    // Only when those options are offered as choices: otherwise the prompt is
+    // the one place their wording survives.
+    let option_row = question_anchor.filter(|_| options_rendered).and_then(|anchor| {
+        let end = next_question_anchor
+            .map(|next| next.line_index)
+            .unwrap_or(lines.len());
+        let window = lines.get(anchor.line_index..end)?;
+        let line_id = first_option_block_line_id(window)?;
+        window
+            .iter()
+            .find(|line| line.id == line_id && line.id != anchor.line_id)
+            .map(|line| normalize_instruction_text(&line.text))
+            .filter(|row| row.contains(' '))
+    });
     let candidate = candidate_prompt
         .map(normalize_instruction_text)
         .filter(|text| !text.is_empty() && !looks_like_placeholder(text))
@@ -32,7 +48,9 @@ pub(crate) fn assemble_prompt(
                     .and_then(|next| lines.get(next.line_index))
                     .map(|line| normalize_instruction_text(&line.text))
                     .is_some_and(|row| row.contains(' ') && text.contains(&row))
-        });
+        })
+        // So did one that carries the option list along with the stem.
+        .filter(|text| !option_row.as_ref().is_some_and(|row| text.contains(row)));
     if let Some(text) = candidate {
         return PromptResult {
             text,
@@ -90,6 +108,8 @@ pub(crate) fn assemble_prompt(
     }
 }
 
+const NUMBER_DELIMITERS: [char; 7] = ['.', ')', ':', '-', ' ', '、', '．'];
+
 fn strip_question_prefix(text: &str, question_number: u32) -> String {
     let prefix = question_number.to_string();
     let trimmed = text.trim_start();
@@ -100,7 +120,7 @@ fn strip_question_prefix(text: &str, question_number: u32) -> String {
         // produces is the completion channel's signal to read the row below.
         if let Some(rest) = trimmed.strip_suffix(prefix.as_str()) {
             let rest = rest
-                .trim_end_matches(|ch: char| matches!(ch, '.' | ')' | ':' | '-' | ' '))
+                .trim_end_matches(|ch: char| NUMBER_DELIMITERS.contains(&ch))
                 .trim();
             if !rest.is_empty() {
                 return rest.to_string();
@@ -109,7 +129,7 @@ fn strip_question_prefix(text: &str, question_number: u32) -> String {
         return trimmed.to_string();
     }
     trimmed[prefix.len()..]
-        .trim_start_matches(|ch: char| matches!(ch, '.' | ')' | ':' | '-' | ' '))
+        .trim_start_matches(|ch: char| NUMBER_DELIMITERS.contains(&ch))
         .trim()
         .to_string()
 }
@@ -170,8 +190,7 @@ mod tests {
             Some(&anchor("q1", 0, 1)),
             Some(&anchor("q2", 1, 2)),
             &lines,
-            None,
-        );
+            None, false);
         assert_eq!(result.text, "First statement");
         assert_eq!(result.source_line_ids, vec!["q1"]);
     }
@@ -185,7 +204,7 @@ mod tests {
                 line("a", "A ploughing"),
                 line("b", "B sowing"),
             ];
-            let result = assemble_prompt(None, 1, Some(&anchor("q1", 0, 1)), None, &lines, None);
+            let result = assemble_prompt(None, 1, Some(&anchor("q1", 0, 1)), None, &lines, None, false);
             assert_eq!(result.text, format!("Which method does {wrapped}"));
         }
     }
@@ -199,8 +218,7 @@ mod tests {
             Some(&anchor("q11", 0, 11)),
             Some(&anchor("q12", 1, 12)),
             &lines,
-            None,
-        );
+            None, false);
         assert_eq!(result.text, "café");
     }
 
@@ -219,10 +237,9 @@ mod tests {
             Some(&anchor("r17", 0, 17)),
             Some(&anchor("r18", 1, 18)),
             &lines,
-            None,
-        );
+            None, false);
         assert_eq!(seventeen.text, "18th-century paintings");
-        let eighteen = assemble_prompt(None, 18, Some(&anchor("r18", 1, 18)), None, &lines, None);
+        let eighteen = assemble_prompt(None, 18, Some(&anchor("r18", 1, 18)), None, &lines, None, false);
         assert_eq!(eighteen.text, "Farnley collection");
     }
 
@@ -231,7 +248,24 @@ mod tests {
     #[test]
     fn a_bare_number_anchor_keeps_an_empty_prompt() {
         let lines = vec![line("n8", "8"), line("row", "Some kitchen appliance")];
-        let result = assemble_prompt(None, 8, Some(&anchor("n8", 0, 8)), None, &lines, None);
+        let result = assemble_prompt(None, 8, Some(&anchor("n8", 0, 8)), None, &lines, None, false);
         assert_eq!(result.text, "Some kitchen appliance");
+    }
+
+    #[test]
+    fn a_v1_prompt_carrying_the_options_is_rebuilt_from_the_stem() {
+        let lines = vec![
+            line("q", "4、 Which tool was used first?"),
+            line("a", "A. a small saw"),
+            line("b", "B. a file"),
+        ];
+        let result = assemble_prompt(
+            Some("Which tool was used first? A. a small saw"),
+            4,
+            Some(&anchor("q", 0, 4)),
+            None,
+            &lines,
+            None, true);
+        assert_eq!(result.text, "Which tool was used first?");
     }
 }

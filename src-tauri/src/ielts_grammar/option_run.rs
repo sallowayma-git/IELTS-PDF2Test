@@ -101,6 +101,54 @@ pub(crate) fn first_option_block_line_id(lines: &[SemanticLine]) -> Option<Strin
         .and_then(|run| run.options.first().map(|option| option.line_id.clone()))
 }
 
+/// Options printed as a grid (`A  B` / `C  D`) can be extracted column by
+/// column. Put a right-hand `B.` back next to the `A.` printed on the same
+/// baseline, together with a stem tail split off the same way. Only that exact
+/// shape moves, so two columns of prose are left alone.
+pub(crate) fn restore_option_grid_rows(lines: &mut Vec<SemanticLine>) {
+    let label = |line: &SemanticLine| {
+        parse_option_segment(&line.text, line)
+            .filter(|parsed| parsed.punct && parsed.style == LabelStyle::Letter)
+            .map(|parsed| sequence_value(&parsed))
+    };
+    let same_row = |left: &SemanticLine, right: &SemanticLine| {
+        matches!((left.bbox, right.bbox), (Some(a), Some(b))
+            if left.page_index == right.page_index && (a[1] - b[1]).abs() < 2.0 && b[0] > a[0])
+    };
+    let mut index = 0;
+    while index < lines.len() {
+        if let Some(value) = label(&lines[index]) {
+            let partner = (index + 2..lines.len()).find(|other| {
+                label(&lines[*other]) == Some(value + 1) && same_row(&lines[index], &lines[*other])
+            });
+            if let Some(partner) = partner {
+                let line = lines.remove(partner);
+                lines.insert(index + 1, line);
+            }
+        } else if looks_like_numbered_stem(&lines[index].text)
+            && !ends_sentence(&lines[index].text)
+        {
+            let tail = (index + 2..lines.len()).find(|other| {
+                label(&lines[*other]).is_none()
+                    && !looks_like_numbered_stem(&lines[*other].text)
+                    && lines[*other].text.trim_end().ends_with(['?', '？'])
+                    && same_row(&lines[index], &lines[*other])
+            });
+            if let Some(tail) = tail {
+                let line = lines.remove(tail);
+                lines.insert(index + 1, line);
+            }
+        }
+        index += 1;
+    }
+}
+
+fn looks_like_numbered_stem(text: &str) -> bool {
+    let text = text.trim_start();
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && digits <= 3 && text[digits..].chars().count() > 1
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum LabelStyle {
     Letter,
@@ -821,5 +869,26 @@ mod tests {
             &[("i", "First"), ("ii", "Second"), ("iii", "Third")],
         );
         assert!(run_of(&["1 What is the answer?", "2 And this?"]).is_empty());
+    }
+
+    #[test]
+    fn an_option_grid_read_column_by_column_is_restored_row_by_row() {
+        let at = |id: &str, text: &str, x: f64, y: f64| {
+            let mut line = line(id, text);
+            line.bbox = Some([x, y, 50.0, 8.0]);
+            line
+        };
+        let mut lines = vec![
+            at("s", "4. Which tool was", 50.0, 700.0),
+            at("a", "A. a saw", 70.0, 680.0),
+            at("c", "C. a drill", 70.0, 660.0),
+            at("tail", "used first?", 240.0, 700.0),
+            at("b", "B. a file", 300.0, 680.0),
+            at("d", "D. a clamp", 300.0, 660.0),
+        ];
+        restore_option_grid_rows(&mut lines);
+        let ids = lines.iter().map(|line| line.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids, vec!["s", "tail", "a", "b", "c", "d"]);
+        assert!(!detect_option_runs(&lines)[0].incomplete);
     }
 }

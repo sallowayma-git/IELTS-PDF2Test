@@ -168,7 +168,12 @@ fn recognised_groups(doc: &Value) -> Vec<Recognised> {
             // The editor and the student runtime derive paragraph letters from
             // `paragraphMap` (paragraphOptionsV2.ts); no options are stored.
             let paragraph_letters = (group["taskType"] == "matching_information")
-                .then(|| doc.pointer("/passage/paragraphMap")?.as_object())
+                .then(|| {
+                    group
+                        .get("benchParagraphMap")
+                        .or_else(|| doc.pointer("/passage/paragraphMap"))?
+                        .as_object()
+                })
                 .flatten()
                 .map(|map| map.keys().cloned().collect::<BTreeSet<_>>())
                 .filter(|letters| !letters.is_empty())
@@ -406,7 +411,18 @@ fn recognise(root: &Path, fixture: &Path, case: &Case) -> Result<Value, String> 
 }
 
 /// Scores a split import as one paper: groups and slots are concatenated.
-fn merge_documents(all: &mut Value, part: Value) {
+fn keep_paragraph_map(doc: &mut Value) {
+    let map = doc.pointer("/passage/paragraphMap").cloned().unwrap_or(Value::Null);
+    for group in doc["taskGroups"].as_array_mut().into_iter().flatten() {
+        if group.get("benchParagraphMap").is_none() {
+            group["benchParagraphMap"] = map.clone();
+        }
+    }
+}
+
+fn merge_documents(all: &mut Value, mut part: Value) {
+    keep_paragraph_map(all);
+    keep_paragraph_map(&mut part);
     if let (Some(a), Some(b)) = (
         all["taskGroups"].as_array_mut(),
         part["taskGroups"].as_array(),

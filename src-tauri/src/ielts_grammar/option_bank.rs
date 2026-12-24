@@ -2,7 +2,8 @@ use serde_json::Value;
 
 use super::instruction_zone::{normalize_instruction_text, SemanticLine};
 use super::option_run::{
-    detect_option_runs, option_run_value, run_matches_alphabet, OptionItemCandidate, OptionRun,
+    detect_option_runs, expected_option_labels, option_run_value, run_matches_alphabet,
+    OptionItemCandidate, OptionRun,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,12 +41,53 @@ pub(crate) fn detect_option_bank(
         .into_iter()
         .filter(|run| run.options.len() >= 2)
         // A truncated list ([A, B] of a declared A-D) is not a complete bank.
-        .find(|run| run_matches_alphabet(run, option_alphabet));
+        .find(|run| run_matches_alphabet(run, option_alphabet))
+        .or_else(|| declared_sequence_run(lines, option_alphabet));
     run.map(|run| OptionBankCandidate {
         title: explicit_title,
         run,
         allow_reuse: allow_reuse.unwrap_or(false),
         scope: "task".to_string(),
+    })
+}
+
+/// A boxed list flattened onto one line (`Choices A sell it B keep it ...`).
+/// Single spaces are only trusted when the line holds every declared label in
+/// order, at least four of them, right from its start or after a short title.
+fn declared_sequence_run(lines: &[SemanticLine], option_alphabet: Option<&str>) -> Option<OptionRun> {
+    let expected = expected_option_labels(option_alphabet).filter(|labels| labels.len() >= 4)?;
+    lines.iter().find_map(|line| {
+        let words = line.text.split_whitespace().collect::<Vec<_>>();
+        let mut marks: Vec<usize> = Vec::new();
+        for label in &expected {
+            let from = marks.last().map_or(0, |mark| mark + 2);
+            let found = (from..words.len())
+                .find(|index| words[*index].trim_end_matches(['.', ')', ':']) == label)?;
+            marks.push(found);
+        }
+        let title = &words[..marks[0]];
+        if title.len() > 3 || title.iter().any(|word| word.ends_with(['.', '?', '!', ','])) {
+            return None;
+        }
+        let options = expected
+            .iter()
+            .enumerate()
+            .map(|(index, label)| {
+                let end = marks.get(index + 1).copied().unwrap_or(words.len());
+                let text = words.get(marks[index] + 1..end)?.join(" ");
+                (!text.is_empty()).then(|| OptionItemCandidate {
+                    label: label.clone(),
+                    text,
+                    line_id: line.id.clone(),
+                    source_anchor: line.source_anchor.clone(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(OptionRun {
+            source_anchors: options.iter().map(|o| o.source_anchor.clone()).collect(),
+            options,
+            incomplete: false,
+        })
     })
 }
 
@@ -281,6 +323,40 @@ fn inline_completion_options(text: &str) -> Vec<(String, String)> {
             (!text.is_empty()).then_some((label, text))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod flattened_bank_tests {
+    use super::*;
+
+    fn line(text: &str) -> SemanticLine {
+        SemanticLine {
+            id: "l".to_string(),
+            text: text.to_string(),
+            source_anchor: serde_json::json!({}),
+            page_index: 0,
+            order: 0,
+            role: String::new(),
+            bbox: None,
+        }
+    }
+
+    #[test]
+    fn a_flattened_box_needs_every_declared_label_in_order() {
+        let run = declared_sequence_run(
+            &[line("Verdicts A sell it B keep a copy C lend it out D burn it")],
+            Some("A-D"),
+        )
+        .unwrap();
+        let texts = run.options.iter().map(|o| o.text.as_str()).collect::<Vec<_>>();
+        assert_eq!(texts, vec!["sell it", "keep a copy", "lend it out", "burn it"]);
+        for prose in [
+            "A sell it B keep a copy C lend it out",
+            "The study, unlike others. A one B two C three D four",
+        ] {
+            assert!(declared_sequence_run(&[line(prose)], Some("A-D")).is_none(), "{prose}");
+        }
+    }
 }
 
 #[cfg(test)]
