@@ -384,11 +384,7 @@ fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
         .map(crate::ielts_grammar::question_number::fold_width)
         .collect::<String>();
     cleaned = strip_question_prefix(&cleaned).to_string();
-    for phrase in ["(in either order)", "(either order)", "(in any order)", "in either order", "in any order"] {
-        while let Some(start) = cleaned.to_ascii_lowercase().find(phrase) {
-            cleaned.replace_range(start..start + phrase.len(), " ");
-        }
-    }
+    cleaned = strip_order_notes(&cleaned);
     // Separate `1B,2C`, but keep the thousands separator of `1,500`.
     let chars = cleaned.chars().collect::<Vec<_>>();
     let mut spaced = String::with_capacity(cleaned.len());
@@ -413,6 +409,14 @@ fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
     for word in spaced.split_whitespace() {
         // `1.B`, `1、B`, `1)TRUE` are a number and an answer.
         for part in split_number_and_answer(word) {
+            // `4 – B`, `27 = C`, `3 -> vii`: the sign only joins the two.
+            if matches!(part, "-" | "–" | "—" | "=" | ":" | "->" | "=>" | "→")
+                && tokens.last().is_some_and(|last| {
+                    last.line == line_index && marker_core(&last.text).0.ends_with(|ch: char| ch.is_ascii_digit())
+                })
+            {
+                continue;
+            }
             tokens.push(Token {
                 text: part.to_string(),
                 line: line_index,
@@ -421,6 +425,140 @@ fn push_line_tokens(line: &str, line_index: usize, tokens: &mut Vec<Token>) {
             line_start = false;
         }
     }
+}
+
+/// Drops `(in any order)`, `(either order)`, `顺序不限` wherever they sit.
+fn strip_order_notes(line: &str) -> String {
+    let mut out = line.to_string();
+    let mut from = 0;
+    while let Some(open) = out[from..].find('(').map(|at| from + at) {
+        let Some(close) = out[open..].find(')').map(|at| open + at) else {
+            break;
+        };
+        let note = out[open..close].to_ascii_lowercase();
+        if note.contains("order") || note.contains("顺序") {
+            out.replace_range(open..=close, " ");
+        } else {
+            from = close + 1;
+        }
+    }
+    for phrase in ["in either order", "in any order", "either order", "any order", "顺序不限"] {
+        while let Some(start) = out.to_ascii_lowercase().find(phrase) {
+            out.replace_range(start..start + phrase.len(), " ");
+        }
+    }
+    out
+}
+
+/// `判断：1. T`, `填空: 5. starch`: a label ahead of the first number.
+fn strip_row_label(line: &str) -> &str {
+    let Some(at) = line.find([':', '：']) else {
+        return line;
+    };
+    let (label, rest) = line.split_at(at);
+    let rest = rest.trim_start_matches([':', '：', ' ', '\u{3000}']);
+    let short = label.split_whitespace().count() <= 3 && label.chars().count() <= 24;
+    if short
+        && !label.chars().any(|ch| ch.is_numeric())
+        && rest.starts_with(|ch: char| ch.is_ascii_digit())
+    {
+        rest
+    } else {
+        line
+    }
+}
+
+/// The numbers of a grid's header row: `8 9 10 11`.
+fn number_row(line: &str) -> Option<Vec<u32>> {
+    let numbers = line
+        .split_whitespace()
+        .map(question_number_of)
+        .collect::<Option<Vec<_>>>()?;
+    (numbers.len() >= 3 && numbers.windows(2).all(|pair| pair[1] == pair[0] + 1)).then_some(numbers)
+}
+
+/// The cells of a grid's value row. `NOT GIVEN`, `(method of)` and `x / y`
+/// each count as one.
+fn grid_cells(line: &str) -> Vec<String> {
+    let mut cells: Vec<String> = Vec::new();
+    let mut words = line.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        let mut cell = word.to_string();
+        if cell.starts_with('(') {
+            while !cell.contains(')') {
+                let Some(next) = words.next() else { break };
+                cell = format!("{cell} {next}");
+            }
+        } else if cell.eq_ignore_ascii_case("not")
+            && words.peek().is_some_and(|next| next.eq_ignore_ascii_case("given"))
+        {
+            cell = format!("{cell} {}", words.next().unwrap_or_default());
+        }
+        while words.peek() == Some(&"/") {
+            words.next();
+            cell = format!("{cell} / {}", words.next().unwrap_or_default());
+        }
+        cells.push(cell);
+    }
+    cells
+}
+
+/// Rewrites a row of numbers above a row of values as `N value` rows. Returns
+/// the lines consumed; a grid whose cells do not match its numbers yields none,
+/// so nothing is guessed.
+fn read_grid(lines: &[String]) -> Option<(usize, Vec<String>)> {
+    let numbers = number_row(lines.first()?)?;
+    let values = lines.get(1)?;
+    if number_row(values).is_some() {
+        return None;
+    }
+    let mut cells = grid_cells(values);
+    if cells.len() != numbers.len() {
+        return (!values.starts_with(|ch: char| ch.is_ascii_digit())).then(|| (2, Vec::new()));
+    }
+    let mut used = 2;
+    // A wrapped cell: `(method of)` with `production` on the next line.
+    let open = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| cell.starts_with('(') && cell.ends_with(')'))
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    if let (&[index], Some(next)) = (open.as_slice(), lines.get(2)) {
+        if next.split_whitespace().count() == 1 && next.chars().all(char::is_alphabetic) {
+            cells[index] = format!("{} {next}", cells[index]);
+            used = 3;
+        }
+    }
+    let rows = numbers
+        .iter()
+        .zip(cells)
+        .map(|(number, cell)| format!("{number}. {cell}"))
+        .collect();
+    Some((used, rows))
+}
+
+fn expand_grids(text: &str) -> Vec<String> {
+    let lines = join_wrapped_pairs(text)
+        .iter()
+        .map(|line| strip_row_label(strip_line_noise(line)).trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        match read_grid(&lines[index..]) {
+            Some((used, rows)) => {
+                out.extend(rows);
+                index += used;
+            }
+            None => {
+                out.push(lines[index].clone());
+                index += 1;
+            }
+        }
+    }
+    out
 }
 
 /// `Question 27: B`, `Q27 B`, `第27题 B` all start with the question number.
@@ -621,6 +759,14 @@ fn split_group_value(value: &str, count: usize) -> Option<Vec<String>> {
     (pieces.len() == count).then_some(pieces)
 }
 
+/// A letter or fixed word, or one for each number of a pair: nothing can follow.
+fn is_finished_value(value: &str, count: usize) -> bool {
+    is_closed_answer(value)
+        || (count > 1
+            && split_group_value(value, count)
+                .is_some_and(|parts| parts.iter().all(|part| is_closed_answer(part))))
+}
+
 fn parse_segment(tokens: &[Token], result: &mut ParsedAnswerKey) {
     let mut accepted = std::collections::BTreeSet::<u32>::new();
     let mut numbers: Vec<u32> = Vec::new();
@@ -678,7 +824,12 @@ fn parse_segment(tokens: &[Token], result: &mut ParsedAnswerKey) {
                     let in_reach = number > current && number <= current + 10;
                     !repeats
                         && if marker.numbers.len() > 1 {
-                            number > current && next.is_some()
+                            // `23&24` can sit left of `28` in a two-column key.
+                            next.is_some()
+                                && (number > current
+                                    || (number > 1
+                                        && accepted.contains(&(number - 1))
+                                        && !accepted.contains(&number)))
                         } else if number == current + 1 {
                             // `11 Room 12  12 cash`: the first 12 is part of the answer.
                             token.line_start
@@ -699,7 +850,7 @@ fn parse_segment(tokens: &[Token], result: &mut ParsedAnswerKey) {
                                 || (number > current
                                     && number <= 60
                                     && next.is_some()
-                                    && is_closed_answer(&joined(&value)))
+                                    && is_finished_value(&joined(&value), numbers.len()))
                                 || (number == 1 && token.line_start && later(index + 1, 2).is_some())
                         }
                 }
@@ -824,11 +975,8 @@ pub(crate) fn answer_text_from_blocks(blocks: &[Value]) -> String {
 pub(crate) fn parse_answer_key_text(text: &str) -> ParsedAnswerKey {
     let mut result = ParsedAnswerKey::default();
     let mut tokens = Vec::new();
-    for (line_index, raw) in join_wrapped_pairs(text).iter().enumerate() {
-        let mut line = strip_line_noise(raw);
-        if line.is_empty() {
-            continue;
-        }
+    for (line_index, raw) in expand_grids(text).iter().enumerate() {
+        let mut line = raw.as_str();
         if is_subheading_line(line) {
             // Numbering restarts per test; passages and sections carry on (and a
             // column layout prints their headings away from their rows).
@@ -878,7 +1026,128 @@ fn is_answer_like_block(text: &str) -> bool {
 
 /// Marks the blocks that follow an answer heading (PDF rows are often separate
 /// blocks) as answers, up to the next passage or question instruction.
+const BLANK_MARKS: &[&str] = &["__", "_ _", "......", "……", "[]", "[ ]"];
+
+/// A short line that names an answer list, whatever its wording. Only supporting
+/// evidence: the rows under it decide.
+fn mentions_answers(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    line.split_whitespace().count() <= 8
+        && !line.starts_with(|ch: char| ch.is_ascii_digit())
+        && !["write", "choose", "answers in", "answers on", "answer the", "answer sheet"]
+            .iter()
+            .any(|cue| lower.contains(cue))
+        && (lower.contains("answer")
+            || lower.contains("solution")
+            || lower.split(|ch: char| !ch.is_ascii_alphabetic()).any(|word| word == "key")
+            || line.contains("答案"))
+}
+
+/// Whether question `number` was printed earlier as an item or a gap: a line it
+/// starts, `(7)`, or `7 ______`. A range such as `Questions 1-7` does not count.
+fn is_printed_question(lines: &[&str], number: u32) -> bool {
+    let number = number.to_string();
+    lines.iter().any(|line| {
+        let head = line.trim_start_matches(['(', 'Q', 'q', ' ']);
+        head.strip_prefix(&number)
+            .is_some_and(|rest| !rest.starts_with(|ch: char| ch.is_ascii_digit()))
+            || line.contains(&format!("({number})"))
+            || BLANK_MARKS.iter().any(|blank| {
+                line.contains(&format!("{number} {blank}")) || line.contains(&format!("{number}{blank}"))
+            })
+    })
+}
+
+/// Entries of `text` when every line of it reads as answer-key rows, with
+/// whether a line names it as answers.
+fn pure_key_rows(text: &str) -> Option<(ParsedAnswerKey, bool)> {
+    let short_value = |value: &str| {
+        value.chars().count() <= 40
+            && value.split_whitespace().count() <= 6
+            && !["paragraph ", "section ", "part "]
+                .iter()
+                .any(|label| value.to_ascii_lowercase().starts_with(label))
+    };
+    let mut named = false;
+    for line in expand_grids(text) {
+        let line = line.as_str();
+        if BLANK_MARKS.iter().any(|blank| line.contains(blank)) || line.contains('?') {
+            return None;
+        }
+        if is_subheading_line(line) {
+            continue;
+        }
+        if mentions_answers(line) {
+            named = true;
+            continue;
+        }
+        let numbered = line
+            .trim_start_matches(['(', 'Q', 'q', ' '])
+            .starts_with(|ch: char| ch.is_ascii_digit());
+        let row = parse_answer_key_text(line);
+        if !numbered || row.entries.is_empty() || !row.entries.values().all(|value| short_value(value)) {
+            return None;
+        }
+    }
+    let key = parse_answer_key_text(text);
+    (key.conflicts.is_empty() && key.entries.values().all(|value| short_value(value)))
+        .then_some((key, named))
+}
+
+/// A key recognised by its shape: the paper ends in rows of question number and
+/// short value, for questions printed before them.
+fn mark_trailing_key(blocks: &mut [Value]) {
+    let texts = blocks.iter().map(raw_block_text).collect::<Vec<_>>();
+    let page = |index: usize| blocks[index].get("pageIndex").and_then(Value::as_u64);
+    // Running footers repeat on every page and may follow the key.
+    let furniture = |index: usize| {
+        let text = texts[index].as_str();
+        strip_line_noise(text).is_empty()
+            || (text.chars().count() > 6
+                && !text.starts_with(|ch: char| ch.is_ascii_digit())
+                && !is_closed_answer(text)
+                && (0..blocks.len())
+                    .any(|other| page(other) != page(index) && texts[other] == text))
+    };
+    let body = (0..blocks.len()).filter(|index| !furniture(*index)).collect::<Vec<_>>();
+    let mut found = None;
+    for from in (body.len().saturating_sub(150)..body.len()).rev() {
+        let first = &texts[body[from]];
+        if BLANK_MARKS.iter().any(|blank| first.contains(blank)) {
+            break;
+        }
+        let section = body[from..].iter().map(|index| blocks[*index].clone()).collect::<Vec<_>>();
+        let Some((key, named)) = pure_key_rows(&answer_text_from_blocks(&section)) else {
+            continue;
+        };
+        let earlier = texts[..body[from]]
+            .iter()
+            .flat_map(|text| text.lines())
+            .collect::<Vec<_>>();
+        let printed = key
+            .entries
+            .keys()
+            .filter(|number| is_printed_question(&earlier, **number))
+            .count();
+        let terse = key
+            .entries
+            .values()
+            .filter(|value| is_closed_answer(value) || value.split_whitespace().count() == 1)
+            .count();
+        let count = key.entries.len();
+        if count >= 3 && printed * 5 >= count * 4 && (named || terse * 2 >= count) {
+            found = Some(from);
+        }
+    }
+    if let Some(from) = found {
+        for index in &body[from..] {
+            blocks[*index]["roleHint"] = json!("answer");
+        }
+    }
+}
+
 pub(crate) fn mark_answer_section(blocks: &mut [Value]) {
+    let mut marked = false;
     let mut start = 0;
     while start < blocks.len() {
         let heading = raw_block_text(&blocks[start]);
@@ -933,8 +1202,12 @@ pub(crate) fn mark_answer_section(blocks: &mut [Value]) {
                 blocks[index]["roleHint"] = json!("answer");
             }
             start = last_strong;
+            marked = true;
         }
         start += 1;
+    }
+    if !marked {
+        mark_trailing_key(blocks);
     }
 }
 
@@ -1217,6 +1490,96 @@ mod tests {
         assert_eq!(values("car park / parking lot"), ["car park", "parking lot"]);
         for literal in ["24/7", "km/h", "12/5", "and/or", "more or less", "(1990)"] {
             assert_eq!(values(literal), [literal]);
+        }
+    }
+
+    fn section(lines: &[&str]) -> Vec<bool> {
+        let mut blocks = lines
+            .iter()
+            .map(|text| json!({ "text": text }))
+            .collect::<Vec<_>>();
+        mark_answer_section(&mut blocks);
+        blocks.iter().map(|block| block["roleHint"] == "answer").collect()
+    }
+
+    #[test]
+    fn separators_labels_and_order_notes_are_not_part_of_answers() {
+        expect("4 – B\n5 = C\n6 -> vii", &[(4, "B"), (5, "C"), (6, "vii")]);
+        expect("判断：1. T\u{3000}2. NG", &[(1, "T"), (2, "NG")]);
+        expect(
+            "7&8 B / D (order does not matter)",
+            &[(7, "B"), (8, "D")],
+        );
+        expect("9&10 C, E (顺序不限)", &[(9, "C"), (10, "E")]);
+    }
+
+    #[test]
+    fn number_rows_above_value_rows_are_read_as_grids() {
+        expect(
+            "1 2 3\nNOT GIVEN FALSE harbour\n4 5 6\ncedar (made of) glass\nwool",
+            &[
+                (1, "NOT GIVEN"),
+                (2, "FALSE"),
+                (3, "harbour"),
+                (4, "cedar"),
+                (5, "(made of) wool"),
+                (6, "glass"),
+            ],
+        );
+        // Cells that do not match their numbers are not guessed.
+        expect("1 2 3\nred kite two owls", &[]);
+    }
+
+    #[test]
+    fn a_pair_beside_the_other_column_starts_its_own_answer() {
+        expect(
+            "5&6 A, B  11 dew\n7&8 C, D  12 frost\n9 hail  13 sleet\n10 mist  14 snow",
+            &[
+                (5, "A"), (6, "B"), (7, "C"), (8, "D"), (9, "hail"), (10, "mist"),
+                (11, "dew"), (12, "frost"), (13, "sleet"), (14, "snow"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_trailing_key_needs_no_known_heading() {
+        let paper = [
+            "Questions 1-3",
+            "1 The ferry left at ______",
+            "2 The captain was called ______",
+            "3 The cargo was ______",
+        ];
+        for key in [
+            &["Model responses", "1 noon", "2 Ibarra", "3 timber"][..],
+            &["1 – noon", "2 – Ibarra", "3 – timber"],
+            &["Here are the solutions", "1 2 3", "noon Ibarra timber"],
+        ] {
+            let lines = paper.iter().chain(key).copied().collect::<Vec<_>>();
+            let marked = section(&lines);
+            assert!(!marked[..4].contains(&true), "{lines:?}");
+            assert!(marked[lines.len() - 2..].iter().all(|answer| *answer), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn trailing_questions_are_never_taken_for_a_key() {
+        for lines in [
+            // A list whose numbers were only announced as a range.
+            &["Questions 1-3", "1 Paragraph A", "2 Paragraph B", "3 Paragraph C"][..],
+            &["Questions 1-3", "Name the items.", "1 compass", "2 sextant", "3 anchor"],
+            // Items that reuse numbers of earlier numbered notes, with gaps.
+            &["1 Arrive early", "2 Bring boots", "3 Sign in", "1 ______", "2 ______", "3 ______"],
+            // Options and short questions.
+            &["Questions 4-6", "4 Where is it", "A north", "B south", "5 Who came", "6 What fell"],
+            // Numbered notes after the questions, written as sentences.
+            &[
+                "1 ______ rose", "2 ______ fell", "3 ______ sank",
+                "1 This refers to the first of the two voyages made",
+                "2 The spelling follows the harbour records of that period",
+                "3 Dates are given in the old calendar used at sea",
+            ],
+        ] {
+            assert!(!section(lines).contains(&true), "{lines:?}");
         }
     }
 }
