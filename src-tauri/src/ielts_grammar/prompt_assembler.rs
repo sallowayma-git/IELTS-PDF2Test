@@ -23,7 +23,16 @@ pub(crate) fn assemble_prompt(
 ) -> PromptResult {
     let candidate = candidate_prompt
         .map(normalize_instruction_text)
-        .filter(|text| !text.is_empty() && !looks_like_placeholder(text));
+        .filter(|text| !text.is_empty() && !looks_like_placeholder(text))
+        // A V1 prompt that swallowed the next question's row ran past its
+        // boundary; rebuild it from the source lines instead.
+        .filter(|text| {
+            question_anchor.is_none()
+                || !next_question_anchor
+                    .and_then(|next| lines.get(next.line_index))
+                    .map(|line| normalize_instruction_text(&line.text))
+                    .is_some_and(|row| row.contains(' ') && text.contains(&row))
+        });
     if let Some(text) = candidate {
         return PromptResult {
             text,
@@ -179,6 +188,20 @@ mod tests {
             let result = assemble_prompt(None, 1, Some(&anchor("q1", 0, 1)), None, &lines, None);
             assert_eq!(result.text, format!("Which method does {wrapped}"));
         }
+    }
+
+    #[test]
+    fn a_v1_prompt_that_swallowed_the_next_row_is_rebuilt_from_the_lines() {
+        let lines = vec![line("q11", "11 café"), line("q12", "12 first aid post")];
+        let result = assemble_prompt(
+            Some("café 12 first aid post"),
+            11,
+            Some(&anchor("q11", 0, 11)),
+            Some(&anchor("q12", 1, 12)),
+            &lines,
+            None,
+        );
+        assert_eq!(result.text, "café");
     }
 
     /// A table row prints its number after the item name, so the row's prompt is
