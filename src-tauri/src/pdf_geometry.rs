@@ -2530,6 +2530,26 @@ fn glyph_gap_is_word_space(previous: &CharWithOrigin, current: &CharWithOrigin) 
     current.x - previous_right > em * GLYPH_WORD_GAP_EM
 }
 
+/// With glyph metrics a word ends only at visible blank space (or a space
+/// character, which is in the line already). Origin distance includes the
+/// previous glyph's own width, so a wide `m`/`M` on a line of narrow letters
+/// exceeds the median-based threshold and splits the word; it is used only
+/// when the glyph box is unknown.
+fn is_word_break(
+    previous: &CharWithOrigin,
+    current: &CharWithOrigin,
+    origin_threshold: f32,
+) -> bool {
+    let measured = previous.glyph_right.is_some_and(|right| right > previous.x)
+        && previous.font_size.is_some()
+        && current.font_size.is_some();
+    if measured {
+        glyph_gap_is_word_space(previous, current)
+    } else {
+        current.x - previous.x > origin_threshold
+    }
+}
+
 fn build_lines_within_column_refined(
     chars: &[CharWithOrigin],
     y_tol: f32,
@@ -2545,9 +2565,7 @@ fn build_lines_within_column_refined(
         let mut prev: Option<&CharWithOrigin> = None;
         for (index, ch) in line.iter().enumerate() {
             let start_new = match prev {
-                Some(previous) => {
-                    ch.x - previous.x > gap_threshold || glyph_gap_is_word_space(previous, ch)
-                }
+                Some(previous) => is_word_break(previous, ch, gap_threshold),
                 None => true,
             };
             if start_new {
@@ -5529,6 +5547,30 @@ mod generated_pdf_tests {
         assert!(joined.contains("cities - especially ports - grew"), "{joined}");
         assert!(joined.contains("inter-national"), "{joined}");
         assert!(joined.contains("short- and long-term"), "{joined}");
+    }
+
+    #[test]
+    fn wide_glyphs_do_not_split_words_and_spacing_is_preserved() {
+        // Narrow letters keep the median advance small, so `m`/`M` used to
+        // exceed the origin-distance threshold. Also tight kerning, mild
+        // tracking and words positioned without space characters.
+        let content = text_at(60.0, 700.0, "For most of it, fill in (small) MILL bills")
+            + "BT /F1 11 Tf -0.6 Tc 1 0 0 1 60 680 Tm (little million summit) Tj ET\n"
+            + "BT /F1 11 Tf 1 Tc 1 0 0 1 60 660 Tm (still, immiscible milk) Tj ET\n"
+            + "BT /F1 11 Tf 1 0 0 1 60 640 Tm [(ill) -300 (mm) -300 (fill)] TJ ET\n"
+            + &text_at(60.0, 100.0, "End");
+        let Some(ir) = parse(&[(content, 0)]) else {
+            return;
+        };
+        let joined = page_texts(&ir)[0].join(" ");
+        for expected in [
+            "For most of it, fill in (small) MILL bills",
+            "little million summit",
+            "still, immiscible milk",
+            "ill mm fill",
+        ] {
+            assert!(joined.contains(expected), "{expected}: {joined}");
+        }
     }
 
     #[test]
