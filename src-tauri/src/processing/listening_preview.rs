@@ -80,7 +80,7 @@ pub(crate) fn preview_listening_import(paths: &[String]) -> Vec<ImportSplitPrevi
     paths
         .iter()
         .map(|path| {
-            let primary = pdf_extract::extract_text_by_pages(Path::new(path)).unwrap_or_default();
+            let primary = crate::pdf_geometry::extract_text_by_pages_guarded(path).unwrap_or_default();
             let mut preview = preview_from_pages(path, &primary);
             if preview.segments.is_empty() {
                 if let Ok(pages) =

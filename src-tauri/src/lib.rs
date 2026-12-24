@@ -2293,6 +2293,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState)
         .setup(|app| {
+            // Must precede any PDFium binding or sidecar lookup.
+            if let Ok(resource_dir) = app.path().resource_dir() {
+                environment::register_resource_dir(resource_dir);
+            }
             let root = app_root(app.handle()).map_err(Box::<dyn std::error::Error>::from)?;
             ensure_app_dirs(&root).map_err(Box::<dyn std::error::Error>::from)?;
             diagnostics::install_worker_panic_log(root.clone());
