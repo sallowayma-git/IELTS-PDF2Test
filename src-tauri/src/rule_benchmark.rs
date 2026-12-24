@@ -10,7 +10,7 @@
 //! Run:   cargo test --manifest-path src-tauri/Cargo.toml --lib rule_benchmark -- --nocapture
 //! Env:   RULE_BENCH_ONLY=substr   run matching cases only, dump recognised groups,
 //!                                 floors are NOT asserted
-//!        RULE_BENCH_OUT=file.json write machine-readable results
+//!        RULE_BENCH_OUT=prefix    write results to prefix.<set>.json
 //!        RULE_BENCH_DUMP=dir      write each case's authoring V2, V1 draft and
 //!                                 parser blocks as JSON
 //!
@@ -47,6 +47,8 @@ const FLOORS: &[(&str, usize)] = &[
     ("key_not_leaked", 6),
     ("no_spurious_groups", 38),
 ];
+
+const HOLDOUT_FLOORS: &[(&str, usize)] = &[];
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -163,7 +165,15 @@ fn recognised_groups(doc: &Value) -> Vec<Recognised> {
                 .filter_map(|id| slots[id.as_str()?]["questionNumber"].as_u64())
                 .map(|n| n as u32)
                 .collect();
-            let labels = match labels_of(group.pointer("/optionBank/options")) {
+            // The editor and the student runtime derive paragraph letters from
+            // `paragraphMap` (paragraphOptionsV2.ts); no options are stored.
+            let paragraph_letters = (group["taskType"] == "matching_information")
+                .then(|| doc.pointer("/passage/paragraphMap")?.as_object())
+                .flatten()
+                .map(|map| map.keys().cloned().collect::<BTreeSet<_>>())
+                .filter(|letters| !letters.is_empty())
+                .map(|letters| letters.into_iter().collect::<Vec<_>>());
+            let labels = match labels_of(group.pointer("/optionBank/options")).or(paragraph_letters) {
                 Some(bank) => vec![bank],
                 None => responses
                     .iter()
@@ -489,13 +499,25 @@ fn run_case(dir: &Path, case: &Case) -> Score {
 
 #[test]
 fn rule_engine_recognition_benchmark() {
+    run_set("rule-benchmark", FLOORS);
+}
+
+/// Second set, written independently of the engine work
+/// (`scripts/recognition/generate-rule-holdout.py`). It was blind when first
+/// scored; it is a regression set now.
+#[test]
+fn rule_engine_recognition_holdout() {
+    run_set("rule-holdout", HOLDOUT_FLOORS);
+}
+
+fn run_set(set: &str, floors: &[(&str, usize)]) {
     assert!(
         crate::pdf_geometry::pdfium_library_path().is_some(),
         "rule benchmark needs pdfium: run `npm run fetch:pdfium` or set EPIC8_PDFIUM_LIB"
     );
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/rule-benchmark");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures").join(set);
     let manifest: Manifest = serde_json::from_slice(
-        &fs::read(dir.join("manifest.json")).expect("fixtures/rule-benchmark/manifest.json"),
+        &fs::read(dir.join("manifest.json")).expect("benchmark manifest.json"),
     )
     .expect("manifest must parse");
     let filter = std::env::var("RULE_BENCH_ONLY")
@@ -570,6 +592,7 @@ fn rule_engine_recognition_benchmark() {
         println!("  {dim:<20} {passed:>4}/{total:<4} {percent:>5.1}%");
     }
     if let Ok(out) = std::env::var("RULE_BENCH_OUT") {
+        let out = format!("{out}.{set}.json");
         let summary: serde_json::Map<String, Value> = totals
             .iter()
             .map(|(d, (p, t))| (d.to_string(), json!([p, t])))
@@ -584,7 +607,7 @@ fn rule_engine_recognition_benchmark() {
         println!("RULE_BENCH_ONLY set: floors not asserted");
         return;
     }
-    let regressions: Vec<String> = FLOORS
+    let regressions: Vec<String> = floors
         .iter()
         .filter_map(|(dim, floor)| {
             let passed = totals.get(dim).map_or(0, |v| v.0);
