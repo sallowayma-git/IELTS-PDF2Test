@@ -936,12 +936,39 @@ fn has_opening_dynamic_question_range_position(blocks: &[Value], index: usize) -
         .any(is_substantive_dynamic_passage_block)
 }
 
+/// `PART 3 Questions 21-24` over its own `Questions 21 and 22` sub-headings is
+/// the part's range, not a task group. Without sub-headings it is the group.
+fn is_dynamic_listening_part_umbrella(blocks: &[Value], index: usize) -> bool {
+    let part_range = |block: &Value| {
+        let text = dynamic_block_text(block);
+        crate::ielts_grammar::listening_parts::parse_part_heading(&text)?;
+        detect_dynamic_question_heading_range(&text)
+    };
+    let Some((start, end)) = blocks.get(index).and_then(part_range) else {
+        return false;
+    };
+    blocks
+        .iter()
+        .skip(index + 1)
+        .take_while(|block| {
+            crate::ielts_grammar::listening_parts::parse_part_heading(&dynamic_block_text(block))
+                .is_none()
+        })
+        .any(|block| {
+            detect_dynamic_question_heading_range(&dynamic_block_text(block))
+                .is_some_and(|(from, to)| from >= start && to <= end)
+        })
+}
+
 fn is_dynamic_umbrella_question_block(blocks: &[Value], index: usize) -> bool {
     let Some(block) = blocks.get(index) else {
         return false;
     };
     let text = dynamic_block_text(block);
     if is_dynamic_umbrella_question_range(&text) {
+        return true;
+    }
+    if is_dynamic_listening_part_umbrella(blocks, index) {
         return true;
     }
     if let Some((start, end)) = detect_dynamic_question_range(&text) {
@@ -2935,8 +2962,19 @@ fn is_dynamic_non_content_placeholder_block(block: &Value) -> bool {
     is_dynamic_non_content_placeholder_text(&dynamic_block_text(block))
 }
 
+/// `C．It tasted …`: a full-width stop separates the label with no space.
+fn separate_fullwidth_option_stop(mut text: String) -> String {
+    let mut chars = text.chars();
+    if chars.next().is_some_and(|ch| ch.is_ascii_uppercase())
+        && matches!(chars.next(), Some('．' | '）'))
+    {
+        text.replace_range(1..1 + '．'.len_utf8(), ". ");
+    }
+    text
+}
+
 fn dynamic_lettered_paragraph_label(text: &str) -> Option<char> {
-    let normalized = collapse_whitespace(text);
+    let normalized = separate_fullwidth_option_stop(collapse_whitespace(text));
     let first = normalized
         .split_whitespace()
         .next()
@@ -3707,6 +3745,7 @@ fn dynamic_leading_option_label_and_text(text: &str) -> Option<(String, String)>
             })
             .collect::<String>(),
     );
+    let normalized = separate_fullwidth_option_stop(normalized);
     let first = normalized.split_whitespace().next()?;
     let label = first.trim_matches(|ch: char| {
         matches!(ch, '(' | ')' | '[' | ']' | '.' | ':' | ';' | ',' | '、')
@@ -9228,6 +9267,48 @@ mod tests {
             "Complete the notes below.", "4 Why ______", "5 How ______",
         ]);
         assert_eq!(instr_ranges(&missing), vec![(1, 3), (4, 5)]);
+    }
+
+    #[test]
+    fn listening_part_range_line_is_not_a_group_over_its_own_subheadings() {
+        let split = instr_split(&[
+            "PART 1 Questions 1–5", "Questions 1–5", "Complete the form below.",
+            "Write ONE WORD AND/OR A NUMBER for each answer.", "Teresa 1 ………", "14 2 ……… Road",
+        ]);
+        assert_eq!(instr_ranges(&split), vec![(1, 5)]);
+        assert_eq!(split["questionGroupCandidates"][0]["kindHint"], "table_completion", "form keeps the V1 key");
+
+        let split = instr_split(&[
+            "PART 3 Questions 21–24", "Questions 21 and 22", "Choose TWO letters, A–E.",
+            "Which TWO problems did the students have with their survey?", "A too few replies",
+            "Questions 23–24", "Choose the correct letter, A, B or C.", "23 The tutor suggests that the students should",
+        ]);
+        assert_eq!(instr_ranges(&split), vec![(21, 22), (23, 24)], "{split}");
+
+        let split = instr_split(&[
+            "PART 4 Questions 31–36", "Questions 31–33", "Complete the sentences below.",
+            "31 The first lighthouses burned ……….", "Questions 34–36", "Answer the questions below.",
+            "34 Who maintained the lamp at night?",
+        ]);
+        assert_eq!(instr_ranges(&split), vec![(31, 33), (34, 36)], "{split}");
+
+        // No sub-headings: the part line itself is the group heading.
+        let split = instr_split(&[
+            "SECTION 1 Questions 1-3", "Complete the notes below.", "1 ………", "2 ………", "3 ………",
+        ]);
+        assert_eq!(instr_ranges(&split), vec![(1, 3)], "{split}");
+    }
+
+    #[test]
+    fn full_width_option_stop_keeps_the_last_options_in_the_group() {
+        let split = instr_split(&[
+            "第1-1题 单项选择", "Choose the correct letter，A，B，C or D．",
+            "1．What did the university team conclude about the fruit?", "A．It was safe to eat after washing.",
+            "B．It contained too much lead.", "C．It tasted better than shop fruit.", "D．It should be tested every month.",
+            "第2-3题 判断题", "TRUE / FALSE / NOT GIVEN",
+        ]);
+        let ids = split["questionGroupCandidates"][0]["blockIds"].to_string();
+        assert!(ids.contains("b5") && ids.contains("b6"), "{split}");
     }
 
     #[test]

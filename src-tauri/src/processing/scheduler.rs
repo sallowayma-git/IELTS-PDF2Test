@@ -129,6 +129,10 @@ fn display_message(stage: &str, error: Option<&str>) -> String {
             "retry_exhausted" => "已达到自动恢复上限，请手动重试。".to_string(),
             // G1 对抗审计 P2：恢复兑现的取消不得显示成"识别失败"。
             "cancelled" => "已取消。".to_string(),
+            code if cloud_failure_category(code).is_some() => format!(
+                "云端识别失败（{}），可以重试；已有题稿不会被覆盖。",
+                cloud_failure_category(code).unwrap_or_default()
+            ),
             code if code.starts_with("cloud_direct_batch_") => {
                 "云端多篇题稿未能完整接收或保存，请重试；已保存的篇章会保留。".to_string()
             }
@@ -152,7 +156,17 @@ fn display_message_for(job: &queue::ProcessingJobRow) -> String {
     if let Some(code) = job.last_error_code.as_deref() {
         return display_message(&job.stage, Some(code));
     }
-    // 直出失败已回退本地链：如实说明原因与现状（只在识别阶段显示，终态后让位）。
+    // 直出失败已回退本地链：如实说明原因与现状。终态也要保留：用户打开的是本地
+    // 规则草稿，不能让它看起来像 AI 识别成功。
+    if job.stage == STAGE_READY_FOR_REVIEW {
+        if let Some(reason) = job
+            .progress
+            .get("cloudDirectFallback")
+            .and_then(Value::as_str)
+        {
+            return format!("云端识别失败（{reason}），已用本地规则生成草稿，请逐项核对");
+        }
+    }
     if matches!(
         job.stage.as_str(),
         STAGE_LOCAL_RECOGNITION | STAGE_CLOUD_RECOGNITION
@@ -311,11 +325,10 @@ pub(crate) async fn retry_job(
     app: AppHandle,
     job_id: &str,
 ) -> Result<bool, String> {
-    state.cancelled.write().await.remove(job_id);
     let root = app_root(&app)?;
+    let queued = requeue_and_clear_cancel(&state.cancelled, &root, job_id).await?;
     let job_id_owned = job_id.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        let queued = retry_job_at_root(&root, &job_id_owned)?;
         let conn = open_library_connection(&root)?;
         if let Some(job) = get_job(&conn, &job_id_owned)? {
             emit_row(&conn, &app, &job);
@@ -324,6 +337,35 @@ pub(crate) async fn retry_job(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// 重新入队；**只有真的入了队**才清掉内存取消标记。任务还在跑时（`queued=false`）
+/// 清掉它等于把用户刚点的「停止」撤销掉。写锁横跨整个入队：认领到新任务的 worker
+/// 读不到上一轮的旧标记。
+async fn requeue_and_clear_cancel(
+    cancelled: &tokio::sync::RwLock<HashSet<String>>,
+    root: &std::path::Path,
+    job_id: &str,
+) -> Result<bool, String> {
+    let mut guard = cancelled.write().await;
+    let (root, job_id_owned) = (root.to_path_buf(), job_id.to_string());
+    let queued = tauri::async_runtime::spawn_blocking(move || {
+        retry_job_at_root(&root, &job_id_owned)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    if queued {
+        guard.remove(job_id);
+    }
+    Ok(queued)
+}
+
+/// durable 取消标记（`cancel_requested_at`）。内存标记丢了（重启、别处清掉）时它仍在。
+fn durable_cancel_requested(root: &std::path::Path, job_id: &str) -> bool {
+    open_library_connection(root)
+        .ok()
+        .and_then(|conn| get_job(&conn, job_id).ok().flatten())
+        .is_some_and(|job| job.cancel_requested_at.is_some())
 }
 
 /// 此刻可用的云端模型连接：第一个启用的、不是本地占位的 profile。
@@ -494,6 +536,12 @@ async fn run_job_inner(app: AppHandle, state: Arc<ProcessingState>, job: queue::
             (None, Some(error))
         }
     };
+    // 上一轮的降级原因不属于这一轮。
+    if job.progress.get("cloudDirectFallback").is_some() {
+        if let Ok(conn) = open_library_connection(&root) {
+            let _ = queue::clear_cloud_direct_fallback(&conn, &job_id);
+        }
+    }
     // 认领即发一次事件（queued → running）。
     {
         let app = app.clone();
@@ -604,6 +652,7 @@ async fn run_job_inner(app: AppHandle, state: Arc<ProcessingState>, job: queue::
         return;
     }
 
+    let mut fell_back = false;
     if direct_first {
         match try_cloud_direct(&app, &state, &root, &job_id, resolved_profile.as_deref()).await {
             DirectAttempt::Completed => return,
@@ -613,6 +662,7 @@ async fn run_job_inner(app: AppHandle, state: Arc<ProcessingState>, job: queue::
                 // （UI 可见），这里只做链切换：回退本地链，并取回本地识别名额
                 // （直出期间按 B12 放行了）。
                 launch_cloud = false;
+                fell_back = true;
                 local_permit = Some(state.local_permits.clone().acquire_owned().await);
             }
         }
@@ -720,6 +770,9 @@ async fn run_job_inner(app: AppHandle, state: Arc<ProcessingState>, job: queue::
         .unwrap_or_else(|error| Err(format!("processing_join:{error}")));
     drop(local_permit);
 
+    if local_result.is_ok() && fell_back {
+        record_fallback_multi_passage(&root, &job_id).await;
+    }
     match local_result {
         Ok(_) => {}
         Err(error) => {
@@ -1284,12 +1337,14 @@ async fn run_job_inner(app: AppHandle, state: Arc<ProcessingState>, job: queue::
                         let review_targets_for_repair = needs_cloud_review.clone();
                         move || {
                             let probe_job_id = job_id.clone();
+                            let probe_root = root.clone();
                             let cancelled_probe = move || -> bool {
                                 state
                                     .cancelled
                                     .try_read()
                                     .map(|guard| guard.contains(&probe_job_id))
                                     .unwrap_or(false)
+                                    || durable_cancel_requested(&probe_root, &probe_job_id)
                             };
                             let repair_run_id = crate::cloud_repair::repair_run_id_for(&batch_id);
                             // 进度出口：写进**批次行**（前端读取权威）并推一次事件。
@@ -1712,6 +1767,50 @@ fn repair_status_for_failed_cloud_fetch(
 ///
 /// 与 [`run_cycle_in_blocking_boundary`] 的区别：那个是识别周期的专用包装（带
 /// `RecognitionCycleReport` 语义），这里是通用的、带真实错误上抛的版本。
+/// 本地规则链只会产出一篇题稿：源文件看起来含多篇文章时记下提醒。
+fn looks_multi_passage(page_texts: &[String]) -> bool {
+    let mut passages = std::collections::BTreeSet::new();
+    let mut numbers = std::collections::BTreeSet::new();
+    for text in page_texts {
+        for line in text.lines() {
+            let line = line.trim().to_ascii_uppercase();
+            if let Some(rest) = line.strip_prefix("READING PASSAGE") {
+                let rest = rest.trim();
+                if rest.len() == 1 && rest.chars().all(|c| c.is_ascii_digit()) {
+                    passages.insert(rest.to_string());
+                }
+            }
+        }
+        for block in crate::ielts_grammar::source_coverage::declared_question_blocks(text) {
+            numbers.extend(block);
+        }
+    }
+    // 单篇最多十几道题；题号跨度超过 20 说明不止一篇。
+    passages.len() > 1 || numbers.len() > 20
+}
+
+async fn record_fallback_multi_passage(root: &std::path::Path, job_id: &str) {
+    let (root, job_id) = (root.to_path_buf(), job_id.to_string());
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        // 听力卷本来就是一卷 40 题，不是多篇文章。
+        if crate::cloud_direct::is_listening(&root, &job_id) {
+            return Ok(());
+        }
+        let job = crate::job_store::load_job(&root, &job_id)?;
+        let (_, path) = crate::auto_pipeline::main_source_for_cloud(&root, &job)?;
+        let texts: Vec<String> = crate::cloud_direct::pdf_page_text_layers(&path)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        if looks_multi_passage(&texts) {
+            let conn = open_library_connection(&root)?;
+            queue::record_cloud_direct_fallback_multi_passage(&conn, &job_id)?;
+        }
+        Ok::<(), String>(())
+    })
+    .await;
+}
+
 /// 直出链一次尝试的结局。
 enum DirectAttempt {
     /// 成功并已收口（正式稿已写、阶段已推进 ready_for_review）。
@@ -1725,23 +1824,20 @@ enum DirectAttempt {
 
 /// 机器错误码 → 用户可读的回退原因（设置页/作业记录同源）。
 fn fallback_reason(error: &str) -> String {
-    let code = error.split(':').next().unwrap_or(error);
+    let code = root_error_code(error);
+    if let Some(category) = cloud_failure_category(code) {
+        return category.to_string();
+    }
     match code {
         "NO_PROFILE" => "没有可用的云端配置".to_string(),
         "cloud_direct_source_not_pdf" => "该文件类型暂不走直出链".to_string(),
         "cloud_direct_no_evidence" => "原文件读不出文字层，也无法渲染页图".to_string(),
-        "llm_http_connect_failed" | "llm_http_timeout" | "llm_timeout_budget_exhausted" => {
-            "云端请求超时或网络不通".to_string()
-        }
-        "llm_output_truncated" => "云端输出被截断，分块重试仍失败".to_string(),
-        "llm_json_parse_failed" | "llm_empty_content" => "云端返回的不是合法题稿".to_string(),
         "cloud_direct_write_failed" | "cloud_direct_canonical_not_seeded" => {
             "题稿写入失败".to_string()
         }
         _ => "云端直出未完成".to_string(),
     }
 }
-
 /// 直出失败 → 回退本地链前的状态复位：
 /// - stage 推回 `local_recognition`（调用方随后的本地链会继续推进它）；
 /// - `cloud_status=failed`：如实状态，同时释放「云端校核锁」（否则本地识别期间
@@ -1756,7 +1852,7 @@ async fn direct_fallback(
 ) -> DirectAttempt {
     eprintln!("[processing] cloud direct fallback to local chain for {job_id}: {error}");
     let reason = fallback_reason(error);
-    let _ = advance(
+    let advanced = advance(
         app,
         state,
         job_id,
@@ -1768,6 +1864,11 @@ async fn direct_fallback(
         None,
     )
     .await;
+    // lease 丢失 / 已取消：不得再起本地链。
+    if !matches!(&advanced, Ok((_, stage)) if stage != queue::STAGE_CANCELLED) {
+        state.cancelled.write().await.remove(job_id);
+        return DirectAttempt::Aborted;
+    }
     let root = match app_root(app) {
         Ok(root) => root,
         Err(_) => return DirectAttempt::Fallback(reason),
@@ -1780,6 +1881,108 @@ async fn direct_fallback(
     })
     .await;
     DirectAttempt::Fallback(reason)
+}
+
+type DirectWarmGuard = Option<tokio::sync::OwnedMutexGuard<Option<std::time::Instant>>>;
+
+/// 等缓存预热闸门与云端名额。两段等待都可能很久，期间用户可能已经点了「停止」：
+/// 拿到之后**再查一次**取消，取消了就返回 `None`（守卫随之释放），付费请求不发出。
+async fn wait_for_direct_slot(
+    state: &ProcessingState,
+    root: &std::path::Path,
+    job_id: &str,
+    profile_id: Option<&str>,
+) -> Option<(DirectWarmGuard, Result<tokio::sync::OwnedSemaphorePermit, tokio::sync::AcquireError>)> {
+    // 缓存预热：请求内容不变，只调整发出时机——冷状态下第一份独占发出，
+    // 其余等它完成后再并发，从而命中同一固定前缀的缓存。闸门先于 permit 获取，
+    // 顺序固定，不会互相等待成死锁。
+    let warm_key = format!(
+        "{}:{}",
+        profile_id.unwrap_or("default"),
+        if crate::cloud_direct::is_listening(root, job_id) {
+            "listening"
+        } else {
+            "reading"
+        }
+    );
+    let gate = state.direct_cache_gate(warm_key).await;
+    let warm_guard = gate.clone().lock_owned().await;
+    let warming = warm_guard.is_none_or(|at| at.elapsed() >= DIRECT_CACHE_WARM_TTL);
+    let warm_guard = if warming {
+        Some(warm_guard)
+    } else {
+        drop(warm_guard);
+        None
+    };
+    // 受控并发：cloud permit 只覆盖模型调用本身。
+    let permit = state.cloud_permits.clone().acquire_owned().await;
+    if state.cancelled.read().await.contains(job_id) || durable_cancel_requested(root, job_id) {
+        return None;
+    }
+    Some((warm_guard, permit))
+}
+
+/// 直出链报错后要不要降级到本地规则链（只用于**落盘之前**的错误）。
+/// 没有配置 / 非 PDF 照旧走本地链；其它云端错误只在还没有任何题稿时降级——已有题稿时
+/// 保留原稿并如实报错（本地链不会覆盖它，降级只会假装重做过）。听力卷同样适用。
+fn direct_error_falls_back(error: &str, has_draft: bool) -> bool {
+    if error.starts_with("cloud_direct_source_not_pdf:") || error == "NO_PROFILE" {
+        return true;
+    }
+    !has_draft && error != "processing_lease_lost"
+}
+
+fn has_existing_draft(root: &std::path::Path, job_id: &str) -> bool {
+    // 读不到时按「有稿」处理：宁可报错，也不在不清楚现状时另起一份。
+    open_library_connection(root)
+        .and_then(|conn| crate::library::repository::get_canonical_ds(&conn, job_id))
+        .map(|draft| draft.is_some())
+        .unwrap_or(true)
+}
+
+/// 错误链里最能说明原因的那个稳定码（外层常是 `cloud_direct_batch_truncated:` 之类的
+/// 包装）。只看开头几段，不扫描响应正文。
+fn root_error_code(error: &str) -> &str {
+    let mut segments = error.split(':');
+    let first = segments.next().unwrap_or(error);
+    if cloud_failure_category(first).is_some() {
+        return first;
+    }
+    segments
+        .take(3)
+        .find(|segment| cloud_failure_category(segment).is_some())
+        .unwrap_or(first)
+}
+
+/// 稳定错误码 → 用户看得懂的失败类别。
+fn cloud_failure_category(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "llm_http_connect_failed"
+        | "llm_http_timeout"
+        | "llm_http_transport_failed"
+        | "llm_http_body_failed"
+        | "llm_timeout_budget_exhausted"
+        | "chatgpt_retry_network_failed"
+        | "chatgpt_token_network_failed" => "网络不通或请求超时",
+        "llm_http_401" | "llm_http_403" => "账号或密钥验证失败，请到设置里检查模型连接",
+        "llm_http_402" | "llm_http_429" | "cloud_token_budget_exceeded" => {
+            "额度不足或请求过于频繁"
+        }
+        "llm_json_parse_failed"
+        | "llm_empty_content"
+        | "llm_output_truncated"
+        | "cloud_direct_batch_documents_empty"
+        | "cloud_direct_batch_document"
+        | "cloud_direct_batch_articles_all_failed"
+        | "cloud_direct_batch_outcome_unusable"
+        | "cloud_direct_output_unusable" => "返回的内容无法使用",
+        code if code.starts_with("llm_http_5") => "云端服务暂时不可用",
+        code if code.starts_with("llm_http_4") && code.len() == "llm_http_400".len() => {
+            "请求被云端拒绝，请检查模型配置"
+        }
+        code if code.starts_with("chatgpt_") => "账号或密钥验证失败，请到设置里检查模型连接",
+        _ => return None,
+    })
 }
 
 /// 云端直出的调度器侧编排：推进阶段 → 持 cloud permit 调直出链 →
@@ -1820,29 +2023,12 @@ async fn try_cloud_direct(
         finish_cancelled(app, state, job_id).await;
         return DirectAttempt::Aborted;
     }
-    // 缓存预热：请求内容不变，只调整发出时机——冷状态下第一份独占发出，
-    // 其余等它完成后再并发，从而命中同一固定前缀的缓存。闸门先于 permit 获取，
-    // 顺序固定，不会互相等待成死锁。
-    let warm_key = format!(
-        "{}:{}",
-        profile_id.unwrap_or("default"),
-        if crate::cloud_direct::is_listening(root, job_id) {
-            "listening"
-        } else {
-            "reading"
-        }
-    );
-    let gate = state.direct_cache_gate(warm_key).await;
-    let warm_guard = gate.clone().lock_owned().await;
-    let warming = warm_guard.is_none_or(|at| at.elapsed() >= DIRECT_CACHE_WARM_TTL);
-    let warm_guard = if warming {
-        Some(warm_guard)
-    } else {
-        drop(warm_guard);
-        None
+    let Some((warm_guard, _cloud_permit)) =
+        wait_for_direct_slot(state, root, job_id, profile_id).await
+    else {
+        finish_cancelled(app, state, job_id).await;
+        return DirectAttempt::Aborted;
     };
-    // 受控并发：cloud permit 只覆盖模型调用本身。
-    let _cloud_permit = state.cloud_permits.clone().acquire_owned().await;
     let root_owned = root.to_path_buf();
     let job_id_owned = job_id.to_string();
     let profile_owned = profile_id.map(str::to_string);
@@ -1862,13 +2048,13 @@ async fn try_cloud_direct(
     }
     let outcome = match outcome {
         Ok(outcome) => outcome,
-        Err(error)
-            if !error.starts_with("cloud_direct_source_not_pdf:") && error != "NO_PROFILE" =>
-        {
+        Err(error) if direct_error_falls_back(&error, has_existing_draft(root, job_id)) => {
+            return direct_fallback(app, state, job_id, &error).await
+        }
+        Err(error) => {
             fail_direct_job(app, state, job_id, &error).await;
             return DirectAttempt::Aborted;
         }
-        Err(error) => return direct_fallback(app, state, job_id, &error).await,
     };
     // 结构完全不可用的产物不会到这里（归一化阶段已判 Err）；编译有问题也保留并标注。
     // Loose ingest gate: a draft with an article but no questions (or questions
@@ -1885,7 +2071,11 @@ async fn try_cloud_direct(
                 .and_then(Value::as_array)
                 .is_none_or(|content| content.is_empty()))
     {
-        fail_direct_job(app, state, job_id, "cloud_direct_batch_outcome_unusable").await;
+        let error = "cloud_direct_batch_outcome_unusable";
+        if direct_error_falls_back(error, has_existing_draft(root, job_id)) {
+            return direct_fallback(app, state, job_id, error).await;
+        }
+        fail_direct_job(app, state, job_id, error).await;
         return DirectAttempt::Aborted;
     }
     // 落盘：诊断记录 + 保真度 + 可播种的题稿影子。
@@ -2553,10 +2743,7 @@ async fn set_cloud_status_only(
 }
 
 async fn fail_direct_job(app: &AppHandle, state: &Arc<ProcessingState>, job_id: &str, error: &str) {
-    let code: String = error
-        .split(':')
-        .next()
-        .unwrap_or("cloud_direct_failed")
+    let code: String = root_error_code(error)
         .chars()
         .take(80)
         .collect();
@@ -2800,6 +2987,97 @@ pub(crate) fn enqueue_processing_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn direct_test_root(name: &str) -> (std::path::PathBuf, rusqlite::Connection) {
+        let root = std::env::temp_dir().join(format!("sched-{name}-{}", uuid::Uuid::new_v4()));
+        crate::util::ensure_app_dirs(&root).unwrap();
+        let conn = open_library_connection(&root).unwrap();
+        conn.execute("INSERT INTO library_items_v2 (id,modality,title,status,created_at,updated_at) VALUES ('j','reading','t','processing','now','now')", []).unwrap();
+        queue::enqueue(&conn, "j", "j", "a", &json!({})).unwrap();
+        queue::claim_next(&conn, "w").unwrap().unwrap();
+        (root, conn)
+    }
+
+    #[test]
+    fn retry_of_a_running_job_keeps_the_pending_cancel() {
+        let (root, _conn) = direct_test_root("retry-cancel");
+        tauri::async_runtime::block_on(async {
+            let cancelled = tokio::sync::RwLock::new(HashSet::from(["j".to_string()]));
+            assert!(!requeue_and_clear_cancel(&cancelled, &root, "j").await.unwrap());
+            assert!(cancelled.read().await.contains("j"), "没入队就不能撤销停止请求");
+        });
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn cancel_during_the_cloud_slot_wait_stops_before_the_paid_call() {
+        let (root, conn) = direct_test_root("slot-cancel");
+        let state = ProcessingState::new(ProcessingSettings::defaults());
+        tauri::async_runtime::block_on(async {
+            let total = state.cloud_permits.available_permits();
+            assert!(wait_for_direct_slot(&state, &root, "j", None).await.is_some());
+            // 只有 durable 标记（内存标记丢失）也必须停下。
+            queue::request_cancel(&conn, "j").unwrap();
+            assert!(wait_for_direct_slot(&state, &root, "j", None).await.is_none());
+            assert_eq!(state.cloud_permits.available_permits(), total, "守卫必须释放");
+        });
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn cloud_errors_fall_back_only_when_there_is_no_draft_to_protect() {
+        for error in ["llm_http_timeout:x", "llm_http_401:{}", "cloud_token_budget_exceeded:1:1;x", "llm_json_parse_failed:x", "cloud_direct_batch_outcome_unusable"] {
+            assert!(direct_error_falls_back(error, false), "{error}");
+            assert!(!direct_error_falls_back(error, true), "{error}");
+        }
+        assert!(direct_error_falls_back("NO_PROFILE", true));
+        assert!(!direct_error_falls_back("processing_lease_lost", false));
+    }
+
+    #[test]
+    fn a_listening_import_without_a_draft_falls_back_like_reading() {
+        let (root, conn) = direct_test_root("listening-fallback");
+        conn.execute("UPDATE library_items_v2 SET modality='listening' WHERE id='j'", []).unwrap();
+        assert!(crate::cloud_direct::is_listening(&root, "j"));
+        assert!(direct_error_falls_back("llm_http_timeout:x", has_existing_draft(&root, "j")));
+        conn.execute("UPDATE library_items_v2 SET canonical_ds_json='{}' WHERE id='j'", []).unwrap();
+        assert!(!direct_error_falls_back("llm_http_timeout:x", has_existing_draft(&root, "j")));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn cloud_failures_are_named_in_plain_chinese_without_leaking_bodies() {
+        for (error, expected) in [
+            ("llm_http_timeout:deadline", "网络"),
+            ("llm_http_401:{\"key\":\"sk-secret\"}", "密钥"),
+            ("cloud_direct_batch_truncated:llm_http_429:slow", "额度"),
+            ("llm_json_parse_failed:expected", "无法使用"),
+        ] {
+            let reason = fallback_reason(error);
+            assert!(reason.contains(expected) && !reason.contains("sk-secret"), "{error} -> {reason}");
+            let shown = display_message(STAGE_FAILED, Some(root_error_code(error)));
+            assert!(shown.contains(expected), "{error} -> {shown}");
+        }
+    }
+
+    #[test]
+    fn a_local_draft_after_cloud_failure_still_says_so_when_ready() {
+        let (root, conn) = direct_test_root("ready-message");
+        queue::record_cloud_direct_fallback(&conn, "j", "网络不通或请求超时").unwrap();
+        let mut job = get_job(&conn, "j").unwrap().unwrap();
+        job.stage = STAGE_READY_FOR_REVIEW.to_string();
+        let shown = display_message_for(&job);
+        assert!(shown.contains("云端识别失败") && shown.contains("本地规则"), "{shown}");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn several_passages_in_one_pdf_are_detected() {
+        let one = vec!["READING PASSAGE 3\nQuestions 27-40".to_string()];
+        assert!(!looks_multi_passage(&one));
+        assert!(looks_multi_passage(&["READING PASSAGE 1".into(), "READING PASSAGE 2".into()]));
+        assert!(looks_multi_passage(&["Questions 1-13".into(), "Questions 14-26".into()]));
+    }
+
     #[test]
     fn final_advance_failure_settles_failed_instead_of_cloud_recognition() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();

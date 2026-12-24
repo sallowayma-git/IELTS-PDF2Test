@@ -518,6 +518,25 @@ pub(crate) fn record_cloud_direct_fallback(
     Ok(())
 }
 
+/// 降级到本地规则链、且源文件看起来含多篇文章：本地链会把它们并成一篇。
+pub(crate) fn record_cloud_direct_fallback_multi_passage(
+    conn: &Connection,
+    job_id: &str,
+) -> CommandResult<()> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE processing_jobs_v2
+         SET progress_json = json_set(
+                 CASE WHEN json_valid(progress_json) THEN progress_json ELSE '{}' END,
+                 '$.cloudDirectFallbackMultiPassage', json('true')),
+             event_seq = event_seq + 1, updated_at = ?2
+         WHERE id = ?1",
+        params![job_id, now],
+    )
+    .map_err(|error| format!("processing_cloud_direct_fallback_multi:{error}"))?;
+    Ok(())
+}
+
 /// 直出成功：清掉上一轮回退留下的原因（否则 UI 会一直显示旧失败）。
 pub(crate) fn clear_cloud_direct_fallback(conn: &Connection, job_id: &str) -> CommandResult<()> {
     let now = Utc::now().to_rfc3339();
@@ -525,7 +544,7 @@ pub(crate) fn clear_cloud_direct_fallback(conn: &Connection, job_id: &str) -> Co
         "UPDATE processing_jobs_v2
          SET progress_json = json_remove(
                  CASE WHEN json_valid(progress_json) THEN progress_json ELSE '{}' END,
-                 '$.cloudDirectFallback'),
+                 '$.cloudDirectFallback', '$.cloudDirectFallbackMultiPassage'),
              event_seq = event_seq + 1, updated_at = ?2
          WHERE id = ?1",
         params![job_id, now],
